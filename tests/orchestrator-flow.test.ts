@@ -1,0 +1,661 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { DryRun, resume, stateStore, tick } from "../scripts/orchestrator.mjs";
+
+const root = path.resolve(import.meta.dirname, "..");
+const REQUIRED = ["Typecheck, lint, unit tests", "End-to-end tests", "Review recorded", "Security checks"];
+const BOOT = Date.parse("2026-12-16T08:00:00Z");
+const sha = (digit: string) => digit.repeat(40);
+
+type Pr = { number: number; state: string; isDraft: boolean; headRefOid: string; body: string; url: string };
+type Launch = { args: string[]; prompt: string; files: Record<string, string>; pid: number };
+type Check = { name: string; bucket: string };
+
+const temps: string[] = [];
+afterEach(() => {
+  for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function setup({ issues = [issue(160)] } = {}) {
+  const primary = fs.mkdtempSync(path.join(os.tmpdir(), "orchestrator-flow-"));
+  temps.push(primary);
+  const w = {
+    issues,
+    head: sha("1"),
+    clean: true,
+    ahead: 1,
+    remote: null as string | null,
+    diverged: false,
+    behind: false,
+    conflicts: null as string[] | null,
+    mergeInProgress: false,
+    checkPasses: true,
+    changed: [] as string[],
+    wordingOnlyAfter: [] as string[],
+    branch: { local: null as string | null, remote: null as string | null, worktree: null as string | null },
+    prs: [] as Pr[],
+    checks: [] as Check[],
+    calls: [] as string[],
+    launches: [] as Launch[],
+    alive: new Set<number>(),
+    nextPid: 500,
+  };
+  const call = (text: string) => w.calls.push(text);
+  const openPr = () => w.prs.find((pr) => pr.state === "OPEN");
+  const covered = (head: string, body: string) => {
+    const named = /^Reviewed commit: `([0-9a-f]{7})`$/m.exec(body)?.[1];
+    return Boolean(named) && (head.startsWith(named!) || w.wordingOnlyAfter.includes(named!));
+  };
+  const ops = {
+    issues: () => w.issues,
+    fetch: () => call("fetch"),
+    head: () => w.head,
+    isClean: () => w.clean,
+    commitsAhead: () => w.ahead,
+    behindMain: () => w.behind,
+    inMain: () => true,
+    mergeInProgress: () => w.mergeInProgress,
+    changedFiles: () => w.changed,
+    exists: () => true,
+    branchState: () => ({ ...w.branch }),
+    remoteState: () => (w.diverged ? "diverged" : w.remote === null ? "none" : w.remote === w.head ? "same" : "behind"),
+    reviewCovers: (_cwd: string, head: string, body: string) => covered(head, body),
+    prForBranch: () => openPr() ?? w.prs.at(-1) ?? null,
+    prView: (number: number) => w.prs.find((pr) => pr.number === number),
+    prsBasedOn: () => [] as number[],
+    checks: () => w.checks,
+    addLabel: (number: number, label: string) => call(`label +${label} #${number}`),
+    removeLabel: (number: number, label: string) => call(`label -${label} #${number}`),
+    comment: (number: number, text: string) => call(`comment #${number}: ${text}`),
+    addWorktree: (dir: string, branch: string, base: string | null) => {
+      call(`worktree add ${branch} from ${base}`);
+      w.branch = { ...w.branch, local: w.head, worktree: dir };
+    },
+    linkNodeModules: () => call("link node_modules"),
+    npmCheck: () => {
+      call("npm run check");
+      return w.checkPasses;
+    },
+    push: (_cwd: string, branch: string) => {
+      call(`push ${branch}`);
+      w.remote = w.head;
+      w.branch.remote = w.head;
+      const pr = openPr();
+      if (pr) pr.headRefOid = w.head;
+    },
+    createPr: ({ branch, bodyFile }: { branch: string; title: string; bodyFile: string }) => {
+      call(`pr create --draft ${branch}`);
+      w.prs.push({ number: 200 + w.prs.length, state: "OPEN", isDraft: true, headRefOid: w.head, body: fs.readFileSync(bodyFile, "utf8"), url: "" });
+    },
+    editPrBody: (number: number, bodyFile: string) => {
+      call(`pr edit #${number}`);
+      w.prs.find((pr) => pr.number === number)!.body = fs.readFileSync(bodyFile, "utf8");
+    },
+    ready: (number: number) => {
+      call(`pr ready #${number}`);
+      w.prs.find((pr) => pr.number === number)!.isDraft = false;
+    },
+    merge: (number: number, head: string) => {
+      call(`pr merge #${number} --match-head-commit ${head}`);
+      w.prs.find((pr) => pr.number === number)!.state = "MERGED";
+    },
+    rerunJob: (_branch: string, _head: string, name: string) => call(`rerun job ${name}`),
+    rerunFailed: () => call("rerun failed jobs"),
+    mergeMain: () => {
+      call("merge origin/main");
+      if (w.conflicts) return { ok: false, conflicts: w.conflicts };
+      w.behind = false;
+      w.head = sha("9");
+      return { ok: true, conflicts: [] };
+    },
+    abortMerge: () => call("merge --abort"),
+    retarget: (number: number) => call(`retarget #${number}`),
+    deleteRemoteBranch: (branch: string) => {
+      call(`delete origin/${branch}`);
+      w.branch.remote = null;
+    },
+    detach: () => call("switch --detach origin/main"),
+    deleteBranch: (_cwd: string, branch: string) => {
+      call(`branch -d ${branch}`);
+      w.branch.local = null;
+    },
+    tidy: () => {
+      call("tidy --apply");
+      return { ok: true, output: "" };
+    },
+    launch: ({ args, prompt, files }: Omit<Launch, "pid">) => {
+      const pid = w.nextPid++;
+      w.launches.push({ args, prompt, files, pid });
+      w.alive.add(pid);
+      return pid;
+    },
+    kill: (pid: number) => {
+      call(`kill ${pid}`);
+      w.alive.delete(pid);
+    },
+  };
+  let clock = Date.parse("2026-12-16T10:00:00Z");
+  let ids = 0;
+  const said: string[] = [];
+  const notes: string[] = [];
+  const stateDir = path.join(primary, ".claude", "orchestrator");
+  const ctx = {
+    primary,
+    scriptRoot: root,
+    stateDir,
+    dryRun: false,
+    say: (line: string) => said.push(line),
+    platform: "linux",
+    pid: 4242,
+    boot: BOOT,
+    now: () => clock,
+    uuid: () => `session-${++ids}`,
+    store: stateStore(stateDir),
+    requiredChecks: REQUIRED,
+    template: (name: string) => fs.readFileSync(path.join(root, "scripts", "orchestrator", `${name}.md`), "utf8"),
+    alive: (pid: number, boot: number): boolean => boot === ctx.boot && w.alive.has(pid),
+    notify: async (text: string) => {
+      notes.push(text);
+      return "sent";
+    },
+    ops,
+  };
+  const state = () => ctx.store.read();
+  const task = () => state().task;
+  const journal = () =>
+    fs.existsSync(path.join(stateDir, "progress.ndjson"))
+      ? fs.readFileSync(path.join(stateDir, "progress.ndjson"), "utf8").trim().split("\n").map((line) => JSON.parse(line))
+      : [];
+  const finish = (launch: Launch, result: string, extra: object = {}) => {
+    fs.mkdirSync(path.dirname(launch.files.out), { recursive: true });
+    fs.writeFileSync(launch.files.out, `${JSON.stringify({ type: "result", subtype: "success", is_error: false, session_id: "s", result, ...extra })}\n`);
+    fs.writeFileSync(launch.files.exit, "0\n");
+    w.alive.delete(launch.pid);
+  };
+  const die = (launch: Launch) => w.alive.delete(launch.pid);
+  const writeBody = () => {
+    const files = task().files;
+    const template = fs.readFileSync(path.join(root, ".github", "pull_request_template.md"), "utf8");
+    fs.mkdirSync(path.dirname(files.body), { recursive: true });
+    fs.writeFileSync(files.body, template.replace(/^Closes #$/m, `Closes #${task().number}`).replace("## Spec changes\n", "## Spec changes\n\nSpec 0099: AC-1 added.\n"));
+    fs.writeFileSync(files.title, "Do the thing (task)\n");
+  };
+  const advance = (ms: number) => {
+    clock += ms;
+  };
+  const passAll = () => {
+    w.checks = REQUIRED.map((name) => ({ name, bucket: "pass" }));
+  };
+  return { w, ctx, said, notes, state, task, journal, finish, die, writeBody, advance, passAll, run: () => tick(ctx) };
+}
+
+function issue(number: number, { labels = ["task", "auto"], createdAt = `2026-12-${String(number % 28 + 1).padStart(2, "0")}T00:00:00Z`, body = "## Goal\n\nx\n" } = {}) {
+  return { number, title: `Task number ${number}`, createdAt, body, labels: labels.map((name) => ({ name })) };
+}
+
+const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
+
+async function toPublished(t: ReturnType<typeof setup>) {
+  await t.run();
+  await t.run();
+  t.writeBody();
+  t.finish(t.w.launches.at(-1)!, "Built.\nORCH-OK");
+  await t.run();
+  await t.run();
+  await t.run();
+}
+
+describe("spec 0040: a task from the queue to a merged pull request", () => {
+  it("AC-1, AC-2, AC-3, AC-6, AC-7, AC-9, AC-10: carries the oldest ready task through every step, one step per tick", async () => {
+    const t = setup({ issues: [issue(170, { createdAt: "2026-12-10T00:00:00Z" }), issue(160, { createdAt: "2026-12-01T00:00:00Z" }), issue(150, { createdAt: "2026-11-01T00:00:00Z", labels: ["task", "auto", "in progress"] })] });
+    await t.run();
+    expect(t.task()).toMatchObject({ number: 160, step: "build", branch: "tasks/160-task-number-160" });
+    expect(t.w.calls).toEqual(["fetch", "label +in progress #160", "worktree add tasks/160-task-number-160 from origin/main", "link node_modules"]);
+
+    await t.run();
+    expect(t.w.launches).toHaveLength(1);
+    const build = t.w.launches[0];
+    expect(after(build.args, "--session-id")).toBe("session-1");
+    expect(build.prompt).toContain("gh issue view 160 --comments");
+    expect(t.task().session).toMatchObject({ sessionId: "session-1", pid: build.pid, boot: BOOT, role: "build" });
+    expect(t.task().status).toBe("waiting");
+
+    await t.run();
+    expect(t.w.launches).toHaveLength(1);
+    expect(t.said.at(-1)).toMatch(/the build session session-1 is running/);
+
+    t.writeBody();
+    t.finish(build, "Built it.\nORCH-OK");
+    await t.run();
+    expect(t.task()).toMatchObject({ step: "check", lastVerdict: "build: ORCH-OK", session: null });
+
+    await t.run();
+    expect(t.task().step).toBe("publish");
+    expect(t.w.calls.at(-1)).toBe("npm run check");
+
+    await t.run();
+    expect(t.w.calls.slice(-3)).toEqual(["fetch", "push tasks/160-task-number-160", "pr create --draft tasks/160-task-number-160"]);
+    expect(t.w.prs[0].body).toMatch(/^Reviewed commit: `<short sha>` \(the fresh-context review is still ahead\)$/m);
+    expect(t.task()).toMatchObject({ step: "review", pr: 200 });
+
+    await t.run();
+    const review = t.w.launches[1];
+    expect(review.prompt).toBe("#160, base branch origin/main");
+    expect(after(review.args, "--agent")).toBe("fresh-reviewer");
+    expect(t.task().reviews).toBe(1);
+    t.finish(review, "1. src/x.ts:3 is wrong.\nORCH-REVIEW: findings");
+    await t.run();
+    expect(t.task()).toMatchObject({ step: "fix", reviewed: sha("1") });
+    expect(fs.readFileSync(t.task().files.body, "utf8")).toMatch(/^Reviewed commit: `1111111`$/m);
+    expect(fs.readFileSync(t.task().report, "utf8")).toContain("src/x.ts:3 is wrong");
+
+    await t.run();
+    const fix = t.w.launches[2];
+    expect(fix.prompt).toContain(t.task().report);
+    expect(fix.prompt).toContain("commit 1111111");
+    t.w.head = sha("2");
+    t.finish(fix, "Fixed.\nORCH-OK");
+    await t.run();
+    await t.run();
+    expect(t.task().step).toBe("publish");
+    const before = t.w.calls.length;
+    await t.run();
+    expect(t.w.calls.slice(before)).toEqual(["fetch", "pr edit #200", "push tasks/160-task-number-160"]);
+    expect(t.task().step).toBe("review");
+
+    await t.run();
+    expect(t.task().reviews).toBe(2);
+    t.finish(t.w.launches[3], "Nothing to fix.\nORCH-REVIEW: no findings");
+    await t.run();
+    expect(t.task().step).toBe("publish");
+    await t.run();
+    expect(t.w.prs[0].body).toMatch(/^Reviewed commit: `2222222`$/m);
+    expect(t.w.prs[0].body).toMatch(/Review 2 \(of 2222222\): no findings\./);
+    expect(t.task().step).toBe("ci");
+
+    await t.run();
+    expect(t.task()).toMatchObject({ step: "ci", status: "waiting" });
+    t.w.checks = REQUIRED.map((name) => ({ name, bucket: name === "Review recorded" ? "fail" : "pass" }));
+    await t.run();
+    expect(t.w.calls.at(-1)).toBe("rerun job Review recorded");
+    expect(t.task().attempts).toBe(0);
+    t.passAll();
+    await t.run();
+    expect(t.task().step).toBe("update");
+    await t.run();
+    expect(t.task().step).toBe("merge");
+    await t.run();
+    expect(t.w.calls.slice(-2)).toEqual(["pr ready #200", `pr merge #200 --match-head-commit ${sha("2")}`]);
+    expect(t.task().step).toBe("cleanup");
+
+    t.w.branch.remote = sha("2");
+    await t.run();
+    expect(t.w.calls.slice(-6)).toEqual(["fetch", "delete origin/tasks/160-task-number-160", "switch --detach origin/main", "branch -d tasks/160-task-number-160", "label -in progress #160", "tidy --apply"]);
+    expect(t.state()).toMatchObject({ task: null, history: [{ number: 160, pr: 200 }] });
+
+    expect(t.w.calls.filter((c) => c.startsWith("pr create"))).toHaveLength(1);
+    expect(t.w.calls.filter((c) => c.startsWith("pr merge"))).toHaveLength(1);
+    expect(t.w.calls.join("\n")).not.toMatch(/--admin|push \S* main$/m);
+    const events = t.journal().map((e) => `${e.step ?? ""}:${e.event}`);
+    expect(events.filter((e) => e.endsWith(":done")).map((e) => e.split(":")[0])).toEqual([
+      "start", "build", "check", "publish", "review", "fix", "check", "publish", "review", "publish", "ci", "update", "merge",
+    ]);
+    expect(events.at(-1)).toBe("cleanup:finished");
+  });
+
+  it("AC-1: says why nothing starts when no issue is ready", async () => {
+    const t = setup({ issues: [issue(5, { body: "## Open questions\n\nWhich one?\n" }), issue(6, { labels: ["task", "auto", "in progress"] })] });
+    await t.run();
+    expect(t.task()).toBeNull();
+    expect(t.said.at(-1)).toMatch(/Nothing to start: #5 its Open questions are not settled: Which one\?; #6 labelled "in progress"/);
+    expect(t.w.calls).toEqual([]);
+  });
+
+  it("AC-1: takes nothing new while a task is on hold", async () => {
+    const t = setup({ issues: [issue(160), issue(161)] });
+    await t.run();
+    await t.run();
+    t.finish(t.w.launches[0], "ORCH-STOP: Which page?");
+    await t.run();
+    const calls = t.w.calls.length;
+    await t.run();
+    expect(t.w.calls).toHaveLength(calls);
+    expect(t.said.at(-1)).toMatch(/#160 is on hold at "build": the build session stopped: Which page\?\. Once it is settled: resume 160/);
+  });
+});
+
+describe("spec 0040: a review round limit and fixes", () => {
+  it("AC-6: a fix that changes only Markdown after the review goes on to CI without another review", async () => {
+    const t = setup();
+    await toPublished(t);
+    await t.run();
+    t.finish(t.w.launches[1], "ORCH-REVIEW: findings");
+    await t.run();
+    await t.run();
+    t.w.head = sha("3");
+    t.w.wordingOnlyAfter = ["1111111"];
+    t.finish(t.w.launches[2], "ORCH-OK");
+    await t.run();
+    await t.run();
+    await t.run();
+    expect(t.task()).toMatchObject({ step: "ci", reviews: 1 });
+  });
+
+  it("AC-6, AC-16: after three reviews whose fixes keep changing code, the task goes on hold; resume allows one more review", async () => {
+    const t = setup();
+    await toPublished(t);
+    for (let round = 1; round <= 3; round++) {
+      await t.run();
+      t.finish(t.w.launches.at(-1)!, "ORCH-REVIEW: findings");
+      await t.run();
+      await t.run();
+      t.w.head = sha(String(round + 3));
+      t.finish(t.w.launches.at(-1)!, "ORCH-OK");
+      await t.run();
+      await t.run();
+      await t.run();
+    }
+    expect(t.task()).toMatchObject({ step: "review", reviews: 3 });
+    await t.run();
+    expect(t.task().hold.reason).toMatch(/review-round limit is reached: 3 reviews/);
+    expect(t.w.calls.at(-1)).toMatch(/^comment #160: The task orchestrator \(spec 0040\) put #160 on hold at the step "review"/);
+    expect(t.notes.at(-1)).toMatch(/#160 is on hold at "review"/);
+    expect(resume(t.ctx.store, 160)).toMatch(/continues at "review"/);
+    const launches = t.w.launches.length;
+    await t.run();
+    expect(t.w.launches).toHaveLength(launches + 1);
+    expect(t.task().reviews).toBe(3);
+  });
+});
+
+describe("spec 0040: continuing after a crash or a reboot", () => {
+  it("AC-13, AC-14: a session gone with the old boot is continued with --resume and the same session id", async () => {
+    const t = setup();
+    await t.run();
+    await t.run();
+    const first = t.w.launches[0];
+    t.ctx.boot = BOOT + 6 * 3_600_000;
+    await t.run();
+    expect(t.w.launches).toHaveLength(2);
+    const resumed = t.w.launches[1];
+    expect(after(resumed.args, "--resume")).toBe(after(first.args, "--session-id"));
+    expect(resumed.args).not.toContain("--session-id");
+    expect(resumed.prompt).toMatch(/This session was interrupted before it finished/);
+    expect(t.task().session).toMatchObject({ sessionId: "session-1", resumes: 1, boot: BOOT + 6 * 3_600_000, pid: resumed.pid });
+    expect(t.journal().map((e) => e.event)).toEqual(["picked", "done", "session-started", "session-gone", "session-resumed"]);
+
+    t.writeBody();
+    t.finish(resumed, "Carried on.\nORCH-OK");
+    await t.run();
+    expect(t.task()).toMatchObject({ step: "check", attempts: 0 });
+  });
+
+  it("AC-14: a resume that cannot continue, or a second loss, starts the step over with a new session", async () => {
+    const t = setup();
+    await t.run();
+    await t.run();
+    t.die(t.w.launches[0]);
+    await t.run();
+    const resumed = t.w.launches[1];
+    fs.mkdirSync(path.dirname(resumed.files.out), { recursive: true });
+    fs.writeFileSync(resumed.files.out, "");
+    fs.writeFileSync(resumed.files.exit, "1\n");
+    t.die(resumed);
+    await t.run();
+    expect(t.task()).toMatchObject({ step: "build", attempts: 1, session: null });
+    expect(t.task().lastError).toMatch(/resumed build session could not continue .*starts over/);
+    await t.run();
+    expect(after(t.w.launches[2].args, "--session-id")).toBe("session-2");
+    t.die(t.w.launches[2]);
+    await t.run();
+    t.die(t.w.launches[3]);
+    await t.run();
+    expect(t.task()).toMatchObject({ attempts: 2, session: null });
+    expect(t.task().lastError).toMatch(/stopped without a result again after it was resumed/);
+  });
+
+  it("AC-3: a tick only looks at a running session; one running longer than four hours is stopped and counts as a failure", async () => {
+    const t = setup();
+    await t.run();
+    await t.run();
+    t.advance(3 * 3_600_000);
+    await t.run();
+    expect(t.task().status).toBe("waiting");
+    t.advance(2 * 3_600_000);
+    await t.run();
+    expect(t.w.calls.at(-1)).toBe(`kill ${t.w.launches[0].pid}`);
+    expect(t.task()).toMatchObject({ attempts: 1, session: null });
+  });
+
+  it("AC-15: an interrupted step reconciles: an open pull request is reused and nothing is pushed twice", async () => {
+    const t = setup();
+    await toPublished(t);
+    const state = t.state();
+    state.task.step = "publish";
+    state.task.status = "running";
+    t.ctx.store.write(state);
+    await t.run();
+    expect(t.journal().some((e) => e.event === "interrupted" && e.step === "publish")).toBe(true);
+    expect(t.w.calls.filter((c) => c.startsWith("pr create"))).toHaveLength(1);
+    expect(t.w.calls.filter((c) => c.startsWith("push"))).toHaveLength(1);
+    expect(t.task().step).toBe("review");
+  });
+
+  it("AC-15: a pull request already merged is not merged again; the task goes on to the cleanup", async () => {
+    const t = setup();
+    await toPublished(t);
+    const state = t.state();
+    state.task.step = "merge";
+    t.ctx.store.write(state);
+    t.w.prs[0].state = "MERGED";
+    await t.run();
+    expect(t.w.calls.filter((c) => c.startsWith("pr merge"))).toEqual([]);
+    expect(t.task().step).toBe("cleanup");
+  });
+
+  it("AC-15: a branch someone else pushed to is not overwritten; the task goes on hold", async () => {
+    const t = setup();
+    await toPublished(t);
+    const state = t.state();
+    state.task.step = "publish";
+    t.ctx.store.write(state);
+    t.w.diverged = true;
+    await t.run();
+    expect(t.task().hold.reason).toMatch(/someone else pushed to it/);
+    expect(t.w.calls.filter((c) => c.startsWith("push"))).toHaveLength(1);
+  });
+
+  it("AC-15: a worktree that already has the branch is reused; an origin branch nobody here has is not taken", async () => {
+    const reuse = setup();
+    reuse.w.branch = { local: sha("1"), remote: null, worktree: "/elsewhere/wt" };
+    await reuse.run();
+    expect(reuse.task()).toMatchObject({ step: "build", worktree: "/elsewhere/wt" });
+    expect(reuse.w.calls.some((c) => c.startsWith("worktree add"))).toBe(false);
+
+    const foreign = setup();
+    foreign.w.branch = { local: null, remote: sha("1"), worktree: null };
+    await foreign.run();
+    expect(foreign.task().hold.reason).toMatch(/origin\/tasks\/160-task-number-160 exists, but no branch or worktree here has it/);
+  });
+});
+
+describe("spec 0040: holds", () => {
+  it("AC-16: a denied tool call puts the task on hold, with a comment on the issue and a Telegram message", async () => {
+    const t = setup();
+    await t.run();
+    await t.run();
+    t.finish(t.w.launches[0], "ORCH-OK", { permission_denials: [{ tool_name: "Bash", tool_input: { command: "gh pr merge 3 --admin" } }] });
+    await t.run();
+    expect(t.task().hold.reason).toMatch(/a tool call was denied in the build session session-1: Bash gh pr merge 3 --admin/);
+    const comment = t.w.calls.find((c) => c.startsWith("comment #160"));
+    expect(comment).toMatch(/node scripts\/orchestrator\.mjs resume 160/);
+    expect(comment).not.toContain(t.ctx.primary);
+    expect(t.notes).toEqual([expect.stringMatching(/^Kektura orchestrator: #160 is on hold at "build": a tool call was denied/)]);
+    expect(t.journal().map((e) => e.event)).toEqual(expect.arrayContaining(["hold", "telegram"]));
+    expect(resume(t.ctx.store, 160)).toMatch(/continues at "build"/);
+    await t.run();
+    expect(after(t.w.launches[1].args, "--session-id")).toBe("session-2");
+  });
+
+  it("AC-16: a step that fails three times goes on hold", async () => {
+    const t = setup();
+    await toPublished(t);
+    const state = t.state();
+    state.task.step = "check";
+    t.ctx.store.write(state);
+    t.w.checkPasses = false;
+    await t.run();
+    await t.run();
+    expect(t.task()).toMatchObject({ attempts: 2, hold: null });
+    await t.run();
+    expect(t.task().hold.reason).toMatch(/the step "check" failed 3 times; the last time: npm run check failed/);
+  });
+
+  it("AC-2, AC-16: a session that says it is done but left no description is held, and resuming hands the work back to a new session", async () => {
+    const t = setup();
+    await t.run();
+    await t.run();
+    t.finish(t.w.launches[0], "ORCH-OK");
+    await t.run();
+    await t.run();
+    expect(t.task().hold.reason).toMatch(/description in \.claude\/orchestrator\/tasks\/160\/pr-body\.md has no "Closes #160" line, an empty "Spec changes" section, no title/);
+    expect(resume(t.ctx.store, 160)).toMatch(/continues at "build"/);
+    await t.run();
+    expect(after(t.w.launches[1].args, "--session-id")).toBe("session-2");
+  });
+
+  it("AC-7, AC-16: failed CI jobs are re-run twice, and the third failure holds", async () => {
+    const t = setup();
+    await toPublished(t);
+    await t.run();
+    t.finish(t.w.launches[1], "ORCH-REVIEW: no findings");
+    await t.run();
+    await t.run();
+    t.w.checks = REQUIRED.map((name) => ({ name, bucket: name === "End-to-end tests" ? "fail" : "pass" }));
+    await t.run();
+    await t.run();
+    expect(t.w.calls.filter((c) => c === "rerun failed jobs")).toHaveLength(2);
+    await t.run();
+    expect(t.task().hold.reason).toMatch(/CI failed 3 times on 1111111: End-to-end tests/);
+  });
+
+  it("AC-8: a branch behind main gets origin/main merged in, then the check and a push; a conflict is aborted and held", async () => {
+    const t = setup();
+    await toPublished(t);
+    const state = t.state();
+    state.task.step = "update";
+    t.ctx.store.write(state);
+    t.w.behind = true;
+    await t.run();
+    expect(t.w.calls.at(-1)).toBe("merge origin/main");
+    expect(t.task().step).toBe("check");
+
+    const c = setup();
+    await toPublished(c);
+    const held = c.state();
+    held.task.step = "update";
+    c.ctx.store.write(held);
+    c.w.behind = true;
+    c.w.conflicts = ["src/a.ts"];
+    await c.run();
+    expect(c.w.calls.slice(-3, -1)).toEqual(["merge origin/main", "merge --abort"]);
+    expect(c.task().hold.reason).toMatch(/conflicts in src\/a\.ts/);
+  });
+
+  it("AC-9: a migration is merged only when the last review found it compatible", async () => {
+    const t = setup();
+    await toPublished(t);
+    await t.run();
+    t.finish(t.w.launches[1], "ORCH-MIGRATIONS: not compatible: drops a column in use\nORCH-REVIEW: no findings");
+    await t.run();
+    await t.run();
+    t.passAll();
+    await t.run();
+    await t.run();
+    t.w.changed = ["supabase/migrations/0160_x.sql", "src/a.ts"];
+    await t.run();
+    expect(t.task().hold.reason).toMatch(/adds or edits supabase\/migrations\/0160_x\.sql, and the last review did not find it compatible/);
+    expect(t.w.calls.some((c) => c.startsWith("pr merge"))).toBe(false);
+
+    const ok = setup();
+    await toPublished(ok);
+    await ok.run();
+    ok.finish(ok.w.launches[1], "ORCH-MIGRATIONS: compatible\nORCH-REVIEW: no findings");
+    await ok.run();
+    await ok.run();
+    ok.passAll();
+    await ok.run();
+    await ok.run();
+    ok.w.changed = ["supabase/migrations/0160_x.sql"];
+    await ok.run();
+    expect(ok.w.calls.at(-1)).toBe(`pr merge #200 --match-head-commit ${sha("1")}`);
+  });
+
+  it("AC-9: does not merge while CI is not green, the branch is behind or the head is not reviewed", async () => {
+    const t = setup();
+    await toPublished(t);
+    await t.run();
+    t.finish(t.w.launches[1], "ORCH-REVIEW: no findings");
+    await t.run();
+    await t.run();
+    const atMerge = () => {
+      const state = t.state();
+      state.task.step = "merge";
+      t.ctx.store.write(state);
+    };
+    atMerge();
+    await t.run();
+    expect(t.task().step).toBe("ci");
+    t.passAll();
+    atMerge();
+    t.w.behind = true;
+    await t.run();
+    expect(t.task().step).toBe("update");
+    t.w.behind = false;
+    atMerge();
+    t.w.head = sha("7");
+    t.w.prs[0].headRefOid = sha("7");
+    await t.run();
+    expect(t.task().step).toBe("publish");
+    expect(t.w.calls.some((c) => c.startsWith("pr merge"))).toBe(false);
+  });
+});
+
+describe("spec 0040: pause and dry runs", () => {
+  it("AC-17: a paused orchestrator does nothing until resume", async () => {
+    const t = setup();
+    const state = t.state();
+    state.paused = true;
+    t.ctx.store.write(state);
+    await t.run();
+    expect(t.w.calls).toEqual([]);
+    expect(t.said.at(-1)).toMatch(/^Paused/);
+    expect(resume(t.ctx.store, undefined)).toMatch(/Resumed/);
+    await t.run();
+    expect(t.task().number).toBe(160);
+    expect(() => resume(t.ctx.store, undefined)).toThrow(/Not paused/);
+    expect(() => resume(t.ctx.store, 160)).toThrow(/#160 is not on hold/);
+  });
+
+  it("AC-19: a dry run reads, prints the first change and writes nothing", async () => {
+    const t = setup();
+    const said: string[] = [];
+    const mutating = new Set(["addLabel", "removeLabel", "comment", "addWorktree", "linkNodeModules", "npmCheck", "push", "createPr", "editPrBody", "ready", "merge", "rerunJob", "rerunFailed", "mergeMain", "abortMerge", "retarget", "deleteRemoteBranch", "detach", "deleteBranch", "tidy", "launch", "kill"]);
+    const ops = Object.fromEntries(
+      Object.entries(t.ctx.ops).map(([name, fn]) => [
+        name,
+        mutating.has(name)
+          ? () => {
+              said.push(`Would ${name}.`);
+              throw new DryRun();
+            }
+          : fn,
+      ]),
+    );
+    await tick({ ...t.ctx, dryRun: true, ops, say: (line: string) => said.push(line) });
+    expect(said).toEqual(["Would take #160 Task number 160.", "Would addLabel."]);
+    expect(fs.existsSync(t.ctx.stateDir)).toBe(false);
+  });
+});
