@@ -12,6 +12,7 @@ export const oneLine = (text, max = 240) => {
 };
 
 const withoutComments = (text) => String(text ?? "").replace(/<!--[\s\S]*?-->/g, "");
+const login = (actor) => (typeof actor === "string" ? actor : actor?.login) ?? "";
 
 export function openQuestions(body) {
   const lines = withoutComments(body).split(/\r?\n/);
@@ -22,18 +23,55 @@ export function openQuestions(body) {
   return (end < 0 ? rest : rest.slice(0, end)).join("\n").trim();
 }
 
-export function planQueue(issues) {
+export function foreignAuthors(thread, owner) {
+  const authors = [thread?.author, ...(thread?.comments ?? []).map((c) => c.author), ...(thread?.reviews ?? []).map((r) => r.author)].map(login);
+  return [...new Set(authors.filter((name) => name && name !== owner))];
+}
+
+export function planQueue(issues, owner) {
   return [...issues]
     .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || a.number - b.number)
     .map((issue) => {
       const labels = (issue.labels ?? []).map((label) => (typeof label === "string" ? label : label.name));
       const questions = openQuestions(issue.body);
+      const others = foreignAuthors({ comments: issue.comments }, owner);
       let why = "";
       if (!labels.includes("task") || !labels.includes("auto")) why = "not labelled both task and auto";
+      else if (login(issue.author) !== owner) why = `opened by ${login(issue.author) || "someone"}, not by the repository owner`;
+      else if (others.length) why = `it has comments by ${others.join(", ")}, which a session must not read`;
       else if (labels.includes(IN_PROGRESS)) why = `labelled "${IN_PROGRESS}": someone is already on it`;
       else if (questions) why = `its Open questions are not settled: ${oneLine(questions, 120)}`;
       return { number: issue.number, title: issue.title, why };
     });
+}
+
+export function issueFile(thread, owner) {
+  const comments = (thread.comments ?? []).filter((c) => login(c.author) === owner);
+  return [
+    `# #${thread.number}: ${thread.title}`,
+    "",
+    String(thread.body ?? "").trim(),
+    "",
+    ...comments.flatMap((c) => [`## Comment by the owner, ${c.createdAt ?? ""}`.trim(), "", String(c.body ?? "").trim(), ""]),
+  ].join("\n");
+}
+
+export function markRequirements(body, marks) {
+  let text = String(body ?? "");
+  const unknown = [];
+  for (const line of String(marks ?? "").split(/\r?\n/)) {
+    const mark = /^\s*(R-\d+)\s*:\s*(done|struck)\s*(?::\s*(.+))?$/i.exec(line);
+    if (!mark) continue;
+    const [, id, kind, why] = mark;
+    const row = new RegExp(`^([ \\t]*[-*] )\\[ \\] (\\*\\*${id}\\*\\*.*)$`, "m");
+    if (!row.test(text)) {
+      const settled = new RegExp(`^[ \\t]*[-*] \\[[ xX]\\] (~~)?\\*\\*${id}\\*\\*`, "m");
+      if (!settled.test(text)) unknown.push(id);
+      continue;
+    }
+    text = kind.toLowerCase() === "done" ? text.replace(row, "$1[x] $2") : text.replace(row, (_m, lead, rest) => `${lead}[ ] ~~${rest}~~ (struck: ${oneLine(why ?? "no reason given", 200)})`);
+  }
+  return { body: text, unknown };
 }
 
 export function slug(title) {
@@ -76,22 +114,26 @@ export function migrationVerdict(text) {
   return found.length ? found.at(-1)[1].toLowerCase() : null;
 }
 
-export function sessionOutcome(out, exit, role) {
-  let result = null;
-  for (const line of String(out ?? "").trim().split(/\r?\n/).reverse()) {
-    try {
-      const parsed = JSON.parse(line);
-      if (parsed?.type === "result") {
-        result = parsed;
-        break;
-      }
-    } catch {
-      // a line of something else: the result is the last JSON line
-    }
+const parseJson = (line) => {
+  try {
+    return JSON.parse(line);
+  } catch {
+    return null; // claude may print lines that are not JSON before its result
   }
+};
+
+export function sessionOutcome(out, exit, role) {
+  const result = String(out ?? "").trim().split(/\r?\n/).reverse().map(parseJson).find((parsed) => parsed?.type === "result");
   if (!result) return { ok: false, problem: `the session ended (exit code ${String(exit ?? "?").trim()}) without a result` };
-  const denied = (result.permission_denials ?? []).map((d) => oneLine(`${d.tool_name}${d.tool_input?.command ? ` ${d.tool_input.command}` : ""}`, 120));
-  if (denied.length) return { ok: false, denied, text: result.result ?? "" };
+  const denials = result.permission_denials ?? [];
+  if (denials.length) {
+    return {
+      ok: false,
+      deniedTools: [...new Set(denials.map((d) => String(d.tool_name)))],
+      denied: denials.map((d) => oneLine(`${d.tool_name}${d.tool_input?.command ? ` ${d.tool_input.command}` : ""}`, 300)),
+      text: result.result ?? "",
+    };
+  }
   if (result.is_error) return { ok: false, problem: `the session failed: ${oneLine(result.result ?? result.subtype, 160)}` };
   const found = verdict(result.result);
   const expected = role === "review" ? ["clean", "findings", "stop"] : ["ok", "stop"];
@@ -99,29 +141,20 @@ export function sessionOutcome(out, exit, role) {
   return { ok: true, verdict: found, text: String(result.result ?? "") };
 }
 
-const READ_ONLY = [
-  "Read",
-  "Grep",
-  "Glob",
-  "Bash(ls*)",
-  "Bash(cat *)",
-  "Bash(head *)",
-  "Bash(tail *)",
-  "Bash(wc *)",
-  "Bash(grep *)",
-  "Bash(gh issue view *)",
-  "Bash(gh pr view *)",
-  "Bash(gh pr diff *)",
-  "Bash(gh pr checks *)",
-  "Bash(gh run view *)",
-  "Bash(gh run list *)",
-];
+const READ_ONLY = ["Read", "Grep", "Glob", "Bash(ls*)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)"];
+const GIT_READ = ["status", "log", "diff", "show", "rev-parse", "ls-files", "merge-base"].map((sub) => `Bash(git ${sub}*)`);
+const NPM_SCRIPTS = ["check", "typecheck", "lint", "test", "types:gen", "types:check", "testdb:start", "testdb:reset", "testdb:stop"];
 
-export function allowedTools(role, number) {
+export function allowedTools(role) {
   if (role === "review") {
     return [
       ...READ_ONLY,
-      ...["fetch", "status", "log", "diff", "show", "rev-parse", "grep", "ls-files", "merge-base"].map((sub) => `Bash(git ${sub}*)`),
+      ...GIT_READ,
+      "Bash(git fetch origin)",
+      "Bash(git fetch origin main)",
+      "Bash(gh issue view *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr diff *)",
       "Bash(npm run check)",
     ];
   }
@@ -131,24 +164,26 @@ export function allowedTools(role, number) {
     "Write",
     "NotebookEdit",
     "TodoWrite",
-    "Bash(npm run *)",
-    "Bash(npm test*)",
-    "Bash(npx tsc *)",
+    ...GIT_READ,
+    "Bash(git branch --show-current)",
+    "Bash(git add *)",
+    "Bash(git commit *)",
+    "Bash(git restore *)",
+    "Bash(git rm *)",
+    "Bash(git mv *)",
+    ...NPM_SCRIPTS.map((script) => `Bash(npm run ${script})`),
+    "Bash(npm test)",
+    "Bash(npm test -- *)",
+    "Bash(npx tsc --noEmit)",
     "Bash(npx eslint *)",
-    "Bash(npx vitest *)",
-    "Bash(git *)",
-    "Bash(gh issue list *)",
-    "Bash(gh pr list *)",
-    `Bash(gh issue edit ${number} *)`,
+    "Bash(npx vitest run *)",
   ];
 }
 
-// The orchestrator alone pushes and writes to GitHub, so its reconciling never meets a push or a pull request it did
-// not make; `gh api` could merge around the `gh pr merge` rule.
-export const DENIED_TOOLS = ["Bash(git push*)", "Bash(gh pr merge*)", "Bash(*--admin*)", "Bash(gh api*)"];
+export const DENIED_TOOLS = ["Bash(git push*)", "Bash(git -C*)", "Bash(git -c*)", "Bash(git remote*)", "Bash(git config*)", "Bash(gh pr merge*)", "Bash(*--admin*)", "Bash(gh api*)"];
 
-/** @param {{ role: string, number: number, sessionId: string, resume?: boolean, addDir?: string | null, appendSystemPrompt?: string | null, name?: string | null }} options */
-export function claudeArgs({ role, number, sessionId, resume, addDir, appendSystemPrompt, name }) {
+/** @param {{ role: string, sessionId: string, resume?: boolean, addDir?: string | null, appendSystemPrompt?: string | null, name?: string | null }} options */
+export function claudeArgs({ role, sessionId, resume, addDir, appendSystemPrompt, name }) {
   const args = [
     "-p",
     "--output-format",
@@ -161,7 +196,7 @@ export function claudeArgs({ role, number, sessionId, resume, addDir, appendSyst
     "--permission-prompts",
     "none",
     "--allowedTools",
-    ...allowedTools(role, number),
+    ...allowedTools(role),
     "--disallowedTools",
     ...DENIED_TOOLS,
   ];
@@ -173,18 +208,14 @@ export function claudeArgs({ role, number, sessionId, resume, addDir, appendSyst
   return args;
 }
 
-export function sessionEnv(env) {
-  const out = {};
-  for (const [key, value] of Object.entries(env)) {
-    if (/^(TELEGRAM_|SUPABASE_|NEXT_PUBLIC_SUPABASE_)/i.test(key)) continue;
-    out[key] = value;
-  }
-  out.ENABLE_CLAUDEAI_MCP_SERVERS = "false";
-  out[SESSION_MARKER] = "1";
-  return out;
+const SECRET_VARIABLES = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SUPABASE_SERVICE_ROLE_KEY", "SUPABASE_DB_URL", "SUPABASE_ACCESS_TOKEN"];
+
+export function sessionVariables(env) {
+  const present = Object.keys(env).filter((key) => /^(TELEGRAM_|SUPABASE_|NEXT_PUBLIC_SUPABASE_)/i.test(key) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(key));
+  return { set: { ENABLE_CLAUDEAI_MCP_SERVERS: "false", [SESSION_MARKER]: "1" }, clear: [...new Set([...SECRET_VARIABLES, ...present])].sort() };
 }
 
-export function sessionScript(platform, { cwd, claude, args, prompt, out, err, exit }) {
+export function sessionScript(platform, { cwd, claude, args, prompt, out, err, exit, variables }) {
   if (platform === "win32") {
     // `call` expands %…% a second time, so no escaping of % survives it.
     const quote = (value) => {
@@ -195,6 +226,8 @@ export function sessionScript(platform, { cwd, claude, args, prompt, out, err, e
     // `>file echo` puts the redirection first: `echo 0>file` would redirect handle 0 instead.
     return [
       "@echo off",
+      ...Object.entries(variables.set).map(([key, value]) => `set "${key}=${value}"`),
+      ...variables.clear.map((key) => `set "${key}="`),
       `cd /d ${quote(cwd)}`,
       `call ${quote(claude)} ${args.map(quote).join(" ")} < ${quote(prompt)} > ${quote(out)} 2> ${quote(err)}`,
       `>${quote(exit)} echo %ERRORLEVEL%`,
@@ -204,6 +237,8 @@ export function sessionScript(platform, { cwd, claude, args, prompt, out, err, e
   const quote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
   return [
     "#!/bin/sh",
+    ...Object.entries(variables.set).map(([key, value]) => `export ${key}=${quote(value)}`),
+    ...variables.clear.map((key) => `unset ${key}`),
     `cd ${quote(cwd)} || exit 1`,
     `${quote(claude)} ${args.map(quote).join(" ")} < ${quote(prompt)} > ${quote(out)} 2> ${quote(err)}`,
     `echo $? > ${quote(exit)}`,
@@ -211,17 +246,41 @@ export function sessionScript(platform, { cwd, claude, args, prompt, out, err, e
   ].join("\n");
 }
 
-export function launcher(platform, { vbs, script }) {
-  if (platform === "win32") return { command: "wscript.exe", args: ["//B", "//Nologo", vbs, "cmd.exe", "/d", "/c", script], image: "wscript.exe" };
-  return { command: "sh", args: [script], image: "sh" };
+export function launcher(platform, { ps1, script, cwd }) {
+  if (platform === "win32") {
+    return {
+      command: "powershell.exe",
+      args: ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", ps1, "-Script", script, "-Directory", cwd],
+      image: "cmd.exe",
+      detached: false,
+    };
+  }
+  return { command: "sh", args: [script], image: "sh", detached: true };
 }
 
+export const launchedPid = (stdout) => {
+  const found = /^pid=(\d+)\s*$/m.exec(String(stdout ?? ""));
+  return found ? Number(found[1]) : null;
+};
+
+export function changedRemotes(before, after) {
+  return Object.keys(before ?? {}).filter((name) => before[name] !== null && after?.[name] !== undefined && after[name] !== null && after[name] !== before[name]);
+}
+
+const ORCHESTRATOR_FILES = ["scripts/orchestrator.mjs", "scripts/lib/orchestrator.mjs", "scripts/tidy.mjs", "scripts/check-review-recorded.mjs", "scripts/notify-telegram.mjs", "scripts/lib/deploy.mjs"];
+
+export function sensitiveChanges(files, packageScriptsChanged) {
+  const found = files.filter((file) => /^\.githooks\/|^\.github\/|^\.claude\/|^scripts\/orchestrator\//.test(file) || ORCHESTRATOR_FILES.includes(file));
+  return packageScriptsChanged ? [...found, "package.json (scripts)"] : found;
+}
+
+export const seedChanges = (files) => files.filter((file) => /^supabase\/seed[^/]*\.sql$/.test(file));
+
 export function fill(template, values) {
-  const text = String(template).replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => {
+  return String(template).replace(/\{\{([A-Z_]+)\}\}/g, (match, key) => {
     if (!(key in values)) throw new Error(`the prompt template has {{${key}}}, which has no value`);
     return String(values[key]);
   });
-  return text;
 }
 
 const xml = (value) => String(value).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -251,7 +310,7 @@ export function schedulerXml({ userId, wscript, vbs, node, script, workingDirect
     "    <RunOnlyIfNetworkAvailable>false</RunOnlyIfNetworkAvailable>",
     "    <AllowStartOnDemand>true</AllowStartOnDemand>",
     "    <Enabled>true</Enabled>",
-    "    <ExecutionTimeLimit>PT1H</ExecutionTimeLimit>",
+    "    <ExecutionTimeLimit>PT20M</ExecutionTimeLimit>",
     "    <Priority>7</Priority>",
     "  </Settings>",
     '  <Actions Context="Author">',
@@ -311,9 +370,9 @@ export function holdMessage({ number, step, reason, logs }) {
 
 const clock = (ms) => (typeof ms === "number" ? new Date(ms).toISOString().replace("T", " ").slice(0, 16) : "?");
 
-/** @param {{ state: any, queue: { number: number, title: string, why: string }[] | null, stateDir: string, scheduler?: boolean | null }} view */
-export function statusLines({ state, queue, stateDir, scheduler }) {
-  const lines = [`Orchestrator: ${state.paused ? "paused (resume lifts it)" : "active"}${scheduler == null ? "" : `; scheduled task: ${scheduler ? "installed" : "not installed"}`}`];
+/** @param {{ state: any, paused: boolean, queue: { number: number, title: string, why: string }[] | null, stateDir: string, scheduler?: boolean | null }} view */
+export function statusLines({ state, paused, queue, stateDir, scheduler }) {
+  const lines = [`Orchestrator: ${paused ? "paused (resume lifts it)" : "active"}${scheduler == null ? "" : `; scheduled task: ${scheduler ? "installed" : "not installed"}`}`];
   lines.push(`State and logs: ${stateDir} (state.json, progress.ndjson, logs/)`);
   const task = state.task;
   if (task) {
@@ -326,7 +385,10 @@ export function statusLines({ state, queue, stateDir, scheduler }) {
       lines.push(`  Session: ${task.session.sessionId} (${task.session.role}, pid ${task.session.pid ?? "?"}, started ${clock(task.session.startedAt)} UTC${task.session.resumes ? `, resumed ${task.session.resumes}x` : ""})`);
       lines.push(`  Session log: ${task.session.files.out} and ${task.session.files.err}`);
     }
-    if (task.hold) lines.push(`  ON HOLD since ${task.hold.at}: ${task.hold.reason} (resume ${task.number} continues it)`);
+    if (task.hold) {
+      lines.push(`  ON HOLD since ${task.hold.at}: ${task.hold.reason} (resume ${task.number} continues it${task.hold.approve ? " and approves this head" : ""})`);
+      if (task.hold.detail) lines.push(`  Details: ${task.hold.detail}`);
+    }
   } else lines.push("Current task: none");
   lines.push("Queue (open issues labelled task and auto, oldest first):");
   if (!queue) lines.push("  (not read)");

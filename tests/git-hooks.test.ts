@@ -56,6 +56,24 @@ describe("spec 0021: pull requests only", () => {
     });
   });
 
+  describe("AC-12: a session started by the task orchestrator pushes nothing, to any remote", () => {
+    it.each(["https://github.com/a1mirr/kektura", "a1mirr@188.166.117.212:~/kektura.git", "C:/somewhere/kektura.git"])("%s", (url) => {
+      const result = checkPush(url, line("refs/heads/topic", "refs/heads/topic"), { KEKTURA_ORCHESTRATOR_SESSION: "1" });
+      expect(result.ok).toBe(false);
+      expect(result.message).toMatch(/task orchestrator/);
+    });
+
+    it("the guard as git runs it reads the marker from its environment", () => {
+      const result = spawnSync(process.execPath, [GUARD, "production", "a1mirr@188.166.117.212:~/kektura.git"], {
+        input: line("refs/heads/main", "refs/heads/main"),
+        encoding: "utf8",
+        env: { ...process.env, KEKTURA_ORCHESTRATOR_SESSION: "1" },
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/does not push, to any remote/);
+    });
+  });
+
   it("reads the ref lines git sends and ignores blank or short ones", () => {
     expect(pushedRefs(`\n${line("refs/heads/a", "refs/heads/b")}broken line\n`)).toEqual([
       { localRef: "refs/heads/a", localSha: SHA, remoteRef: "refs/heads/b", remoteSha: ZERO },

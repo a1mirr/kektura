@@ -103,6 +103,9 @@ leftovers of a merged change are cleaned up.
   must be up to date with `main`, so two pull requests that are each green cannot break `main` together. No one can bypass it, and
   no approval is required (one owner: the review count is 0, so the
   rule's other approval settings, left at GitHub's defaults in the file, never make a pull request wait).
+- **AC-12**: In a session started by the task orchestrator (spec 0040), which carries the variable
+  `KEKTURA_ORCHESTRATOR_SESSION`, the `pre-push` hook refuses every push, to any remote, the deploy remote included: the
+  orchestrator pushes the branch itself. Outside such a session AC-1 to AC-3 hold unchanged.
 - **AC-10**: `CLAUDE.md` says what to do when the auto-mode classifier denies a tool call: do not retry, split or
   route around it, and do not stop; say so in one line, carry on with every step that does not depend on it, and
   hand the denied command to the user at the end; commands that delete or change shared state run as a call of
@@ -150,6 +153,7 @@ leftovers of a merged change are cleaned up.
 | AC-8 (the step in the workflow), AC-10 | `tests/worktree-guard.test.ts` (`CLAUDE.md` names `npm run tidy`, the hook, `git fetch origin` as a call of its own, and the classifier rule) |
 | AC-8 | `tests/tidy.test.ts` (`planTidy` for every keep and remove reason, the junction left alone, the script against a bare origin and a clone: dry run, `--apply`, a new branch with no commit kept, a locked worktree keeps its branch, unknown argument) |
 | AC-1, AC-2, AC-3 | `tests/git-hooks.test.ts` (`checkPush` for the three URL forms, every spelling of a push to `main`, topic branches, deleting a topic branch, tags, the deploy remote, a look-alike host; the guard run as a process: exit codes and message) |
+| AC-12 | `tests/git-hooks.test.ts` (`checkPush` with the marker for GitHub, the deploy remote and a local repository; the guard run as a process with the marker in its environment) |
 | AC-4 | `tests/git-hooks.test.ts` (hook script calls the guard, `hooks:install` sets `core.hooksPath`, no `prepare`/`postinstall`/`preinstall` script) |
 | AC-4 (the refusal in a clone) | manual (it needs a clone with the hook installed and a GitHub remote): `git push origin HEAD:main --dry-run` is refused. Last checked: never recorded. |
 | AC-5 | `tests/git-hooks.test.ts` (CLAUDE.md mentions the rule and `hooks:install`) |
