@@ -211,6 +211,12 @@ describe("spec 0040: the Claude sessions", () => {
     "git merge origin/main",
     "git worktree add ../elsewhere",
     "git grep -Ocalc pattern",
+    "git grep -nOecho x",
+    "git grep --op=echo x",
+    "find . -delete",
+    "find -exec rm {} +",
+    "sed -n '1e echo x' f",
+    "sed -n -i 'w /tmp/x' f",
     "gh pr merge 5 --merge",
     "gh api -X PUT repos/a1mirr/kektura/pulls/5/merge",
     "gh issue edit 160 161 --add-label auto",
@@ -245,8 +251,6 @@ describe("spec 0040: the Claude sessions", () => {
       "npx eslint src/lib",
       "npx vitest run",
       "mkdir -p src/lib/new",
-      "find src -name '*.ts'",
-      "sed -n 1,40p src/lib/progress.ts",
       "git stash",
       "git stash push -m wip",
       "git stash pop",
@@ -258,7 +262,7 @@ describe("spec 0040: the Claude sessions", () => {
     }
     expect(allowedTools("build").filter((tool) => /^Bash\(gh /.test(tool))).toEqual([]);
     expect(allowedTools("build").filter((tool) => /npm (install|ci|i)\b/.test(tool))).toEqual([]);
-    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "git grep -Ocalc x", "git grep x --open-files-in-pager=calc", "git grep -n x -Ocalc", "git grep -n x --open-files-in-pager=calc", "gh pr merge 1", "gh pr merge 5 --admin", "gh api repos", "find . -name x -delete", "find . -exec rm {} ;", "npm install", "npm install left-pad", "npm i", "npm i left-pad", "npm ci"]) {
+    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "git grep -Ocalc x", "git grep x --open-files-in-pager=calc", "git grep -n x -Ocalc", "git grep -nOecho x", "git grep --op=echo x", "git grep -n x --open-files-in-pager=calc", "gh pr merge 1", "gh pr merge 5 --admin", "gh api repos", "npm install", "npm install left-pad", "npm i", "npm i left-pad", "npm ci"]) {
       expect(allows(DENIED_TOOLS, command), command).toBe(true);
     }
     expect(builder.slice(builder.indexOf("--disallowedTools") + 1, builder.indexOf("--disallowedTools") + 1 + DENIED_TOOLS.length)).toEqual(DENIED_TOOLS);
@@ -269,7 +273,7 @@ describe("spec 0040: the Claude sessions", () => {
     for (const command of [...writes, "git commit -m x", "git add .", "npm run lint", "git fetch origin feature", "gh issue view 160 --comments", "gh pr view --json body", "gh pr diff 5"]) {
       expect(permitted("review", command), command).toBe(false);
     }
-    for (const command of ["git fetch origin", "git diff origin/main...HEAD", "git grep -n friends specs/", 'git grep -n "ORCH-OK"', 'grep -rn -- "--admin" scripts', "git branch --show-current", "npm run check"]) {
+    for (const command of ["git fetch origin", "git diff origin/main...HEAD", "grep -rn friends specs/", 'grep -rn -- "-O" scripts', 'grep -rn -- "--admin" scripts', "git branch --show-current", "npm run check"]) {
       expect(permitted("review", command), command).toBe(true);
     }
     expect(allowedTools("review").filter((tool) => /^(Edit|Write|NotebookEdit)$|^Bash\(gh /.test(tool))).toEqual([]);
@@ -288,7 +292,7 @@ describe("spec 0040: the Claude sessions", () => {
     const brief = read(".claude/agents/fresh-reviewer.md");
     const steps = brief.slice(brief.indexOf("## How to review"), brief.indexOf("## What to look for"));
     const told = [...commandsIn(review), ...commandsIn(steps)].filter((command) => !replaced.some((gh) => command.startsWith(gh)) && command !== "npm run e2e");
-    expect(told).toEqual(expect.arrayContaining(["git fetch origin", "git grep", "npm run check"]));
+    expect(told).toEqual(expect.arrayContaining(["git fetch origin", "npm run check"]));
     for (const command of told) expect(runs("review", sample(command)), command).toBe(true);
   });
 

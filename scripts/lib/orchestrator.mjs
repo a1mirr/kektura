@@ -148,7 +148,7 @@ const NPM_SCRIPTS = ["check", "typecheck", "lint", "test", "build", "types:gen",
 
 export function allowedTools(role) {
   if (role === "review") {
-    return [...READ_ONLY, ...GIT_READ, "Bash(git grep *)", "Bash(git branch --show-current)", "Bash(git fetch origin)", "Bash(git fetch origin main)", "Bash(npm run check)"];
+    return [...READ_ONLY, ...GIT_READ, "Bash(git branch --show-current)", "Bash(git fetch origin)", "Bash(git fetch origin main)", "Bash(npm run check)"];
   }
   return [
     ...READ_ONLY,
@@ -168,8 +168,6 @@ export function allowedTools(role) {
     "Bash(git stash pop*)",
     "Bash(git stash list*)",
     "Bash(mkdir *)",
-    "Bash(find *)",
-    "Bash(sed -n *)",
     ...NPM_SCRIPTS.map((script) => `Bash(npm run ${script})`),
     "Bash(npm test)",
     "Bash(npm test -- *)",
@@ -190,13 +188,8 @@ export const DENIED_TOOLS = [
   "Bash(git -c*)",
   "Bash(git remote*)",
   "Bash(git config*)",
-  "Bash(git grep -O*)",
-  "Bash(git grep * -O*)",
-  "Bash(git grep --open*)",
-  "Bash(git grep * --open*)",
-  "Bash(find * -exec*)",
-  "Bash(find * -ok*)",
-  "Bash(find * -delete*)",
+  // All of git grep: -O<cmd> starts a program, bundled (-nO<cmd>) or abbreviated (--op=<cmd>) too. Grep and grep search instead.
+  "Bash(git grep*)",
   "Bash(npm install*)",
   "Bash(npm i)",
   "Bash(npm i *)",

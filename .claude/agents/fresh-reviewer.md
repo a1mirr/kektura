@@ -18,7 +18,7 @@ branch (default `origin/main`, after `git fetch origin`). Nothing else.
    `specs/project/0034-specs-and-tasks.md` (specs say how an area behaves now; tasks are the work, GitHub issues, and history).
 2. Read the task you were given in full (`gh issue view N --comments`; the pull request description of the current branch, `gh pr view`, if there is one, where the "Spec changes" section lives; or the spec, if you were given a spec number), including its requirements (a checklist of outcomes that the built change must satisfy), and every spec it lists,
    plus any spec that owns behaviour the diff touches. With `none`: find the specs that own the behaviour the
-   diff touches (`git grep` for its routes, components and message keys in `specs/`) and read those; then say
+   diff touches (Grep for its routes, components and message keys in `specs/`) and read those; then say
    whether the change should have had a spec or a task of its own.
 3. If your base is a remote-tracking branch (`origin/main`), run `git fetch origin` first: it only updates remote-tracking
    refs, and a local `main` can be stale. Pin down what you are reviewing: `git status --short` and `git rev-parse --short HEAD`. Then read the

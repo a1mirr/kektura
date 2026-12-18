@@ -1,8 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { drop, DryRun, isPaused, MUTATING_OPS, pause, resume, stateStore, tick, unpause } from "../scripts/orchestrator.mjs";
+
+// The flow tests run git and the tick for real; under the full parallel suite 5 s is not enough.
+vi.setConfig({ testTimeout: 30_000 });
 
 const root = path.resolve(import.meta.dirname, "..");
 const REQUIRED = ["Typecheck, lint, unit tests", "End-to-end tests", "Review recorded", "Security checks"];

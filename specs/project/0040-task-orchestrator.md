@@ -81,15 +81,15 @@ no work and repeats no step, and where it cannot go on by the rules it stops and
   answer). Its commands are an explicit allowlist, matched by Claude Code from the start of the command: both get the reading
   tools, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, and the reading `git` subcommands (`status`, `log`, `diff`, `show`,
   `rev-parse`, `ls-files`, `merge-base`); the builder also the file tools, `git add`, `git commit`, `git restore`, `git rm`,
-  `git mv`, `git stash` (with `push`, `pop`, `list`), `git branch --show-current`, `mkdir`, `find`, `sed -n`, the named
+  `git mv`, `git stash` (with `push`, `pop`, `list`), `git branch --show-current`, `mkdir`, the named
   `npm run` scripts `check`, `typecheck`, `lint`, `test`, `build`, `types:gen`, `types:check`, `testdb:start`, `testdb:reset`
   and `testdb:stop`, `npm test`, `npx tsc --noEmit`, `npx eslint` and `npx vitest run` (each with or without arguments) and
   `node scripts/build-data.mjs` (trail data, spec 0004), but nothing that installs packages: the worktree's `node_modules` is a
   junction to the primary checkout's, so an install would change the primary's; the reviewer instead
-  `git grep`, `git branch --show-current`, `git fetch origin` (with or without `main`) and `npm run check`. Every command the
+  `git branch --show-current`, `git fetch origin` (with or without `main`) and `npm run check`. Every command the
   prompts and the reviewer's brief tell a session to run is on its role's list. Denied to both: `git push`, `git -C`,
-  `git -c`, `git remote`, `git config`, `git grep` with `-O` or `--open-files-in-pager` as an option of its own (it starts a
-  program; a search for the text `-O` stays allowed), `find` with `-exec`, `-ok` or `-delete`, `npm install`, `npm i` and
+  `git -c`, `git remote`, `git config`, `git grep` (its `-O`, also bundled as `-nO…`, and `--open-files-in-pager`, also abbreviated as `--op…`, start a
+  program; the Grep tool and `grep` search instead), `npm install`, `npm i` and
   `npm ci`, `gh pr merge`, `gh api` and a `gh` command with `--admin` (a search for the text `--admin` stays allowed); neither may push, merge, fetch from another remote, add a worktree, change git's
   configuration or write to GitHub (a requirement is marked by the orchestrator, AC-2). Behind that: the variables of the
   Telegram bot and Supabase are cleared in the session's script; the marker variable `KEKTURA_ORCHESTRATOR_SESSION` is set,
