@@ -10,7 +10,7 @@ Do the work the way `CLAUDE.md` describes it in "Workflow", steps 1 to 4, includ
 2. Build it, with tests that cite the ACs of the owning spec; edit the owning specs until they mirror the code as built; add the changelog entry when users can see the change.
 3. Commit your work on this branch, in the style of the recent commits of `origin/main`, with `npm run check` green, and leave no uncommitted or untracked file in the worktree.
 
-The orchestrator does everything that leaves this machine. Do not push, do not touch GitHub, do not review the change yourself and do not start other agents. Instead write three files:
+The orchestrator does everything that leaves this machine. Do not push, do not touch GitHub, do not review the change yourself and do not start other agents. Do not install, update or remove packages: node_modules is shared with the primary checkout. When the task needs a dependency change, make it only in package.json and package-lock.json if you can do that without an install, otherwise stop and say which package is needed; the orchestrator holds every dependency change for the owner. Instead write three files:
 
 - `{{BODY_FILE}}`: the pull request description, a copy of `.github/pull_request_template.md` with `Closes #{{NUMBER}}`, the checklist and the "Spec changes" section filled in. Leave the `Reviewed commit:` line as it is: the orchestrator fills it in after the fresh-context review.
 - `{{TITLE_FILE}}`: the pull request title, one line.

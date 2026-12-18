@@ -7,7 +7,7 @@ You are in the task's own worktree, `{{WORKTREE}}`, on the branch `{{BRANCH}}`. 
 3. Commit the fixes on this branch, with `npm run check` green, and leave no uncommitted or untracked file.
 4. In `{{BODY_FILE}}`, the pull request description, write under "Review findings" what was done about each finding: "fixed in <short sha>" or "not an issue because …". Leave the `Reviewed commit:` line as it is: the orchestrator moves it. If a requirement changed, update `{{REQUIREMENTS_FILE}}` (`R-1: done` or `R-2: struck: <why>`).
 
-Do not push, do not touch GitHub, do not review the change yourself and do not start other agents.
+Do not push, do not touch GitHub, do not review the change yourself and do not start other agents. Do not install, update or remove packages: node_modules is shared with the primary checkout. When the task needs a dependency change, make it only in package.json and package-lock.json if you can do that without an install, otherwise stop and say which package is needed; the orchestrator holds every dependency change for the owner.
 
 When a finding needs a decision only the owner can make, do not guess: stop and say what has to be decided.
 

@@ -12,6 +12,7 @@ import {
   checksState,
   claudeArgs,
   DENIED_TOOLS,
+  dependencyChanges,
   dropMessage,
   fill,
   foreignAuthors,
@@ -51,7 +52,7 @@ const temp = () => {
   return dir;
 };
 afterEach(() => {
-  for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+  for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 60, retryDelay: 500 });
 });
 
 const OWNER = "owner";
@@ -237,15 +238,27 @@ describe("spec 0040: the Claude sessions", () => {
       "npm run testdb:reset",
       "npm test -- tests/a.test.ts",
       "npx vitest run tests/a.test.ts",
-      "npm install",
-      "npm install some-package",
-      "npm ci",
+      "npm run build",
+      "npx tsc --noEmit",
+      "npx tsc --noEmit -p tsconfig.json",
+      "npx eslint",
+      "npx eslint src/lib",
+      "npx vitest run",
+      "mkdir -p src/lib/new",
+      "find src -name '*.ts'",
+      "sed -n 1,40p src/lib/progress.ts",
+      "git stash",
+      "git stash push -m wip",
+      "git stash pop",
+      "git stash list",
+      'grep -rn -- "--admin" .',
       "node scripts/build-data.mjs stamps.gpx route.gpx",
     ]) {
       expect(permitted("build", command), command).toBe(true);
     }
     expect(allowedTools("build").filter((tool) => /^Bash\(gh /.test(tool))).toEqual([]);
-    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "git grep -Ocalc x", "git grep x --open-files-in-pager=calc", "gh pr merge 1", "gh api repos", "x --admin"]) {
+    expect(allowedTools("build").filter((tool) => /npm (install|ci|i)\b/.test(tool))).toEqual([]);
+    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "git grep -Ocalc x", "git grep x --open-files-in-pager=calc", "git grep -n x -Ocalc", "git grep -n x --open-files-in-pager=calc", "gh pr merge 1", "gh pr merge 5 --admin", "gh api repos", "find . -name x -delete", "find . -exec rm {} ;", "npm install", "npm install left-pad", "npm i", "npm i left-pad", "npm ci"]) {
       expect(allows(DENIED_TOOLS, command), command).toBe(true);
     }
     expect(builder.slice(builder.indexOf("--disallowedTools") + 1, builder.indexOf("--disallowedTools") + 1 + DENIED_TOOLS.length)).toEqual(DENIED_TOOLS);
@@ -256,7 +269,7 @@ describe("spec 0040: the Claude sessions", () => {
     for (const command of [...writes, "git commit -m x", "git add .", "npm run lint", "git fetch origin feature", "gh issue view 160 --comments", "gh pr view --json body", "gh pr diff 5"]) {
       expect(permitted("review", command), command).toBe(false);
     }
-    for (const command of ["git fetch origin", "git diff origin/main...HEAD", "git grep -n friends specs/", "git branch --show-current", "npm run check"]) {
+    for (const command of ["git fetch origin", "git diff origin/main...HEAD", "git grep -n friends specs/", 'git grep -n "ORCH-OK"', 'grep -rn -- "--admin" scripts', "git branch --show-current", "npm run check"]) {
       expect(permitted("review", command), command).toBe(true);
     }
     expect(allowedTools("review").filter((tool) => /^(Edit|Write|NotebookEdit)$|^Bash\(gh /.test(tool))).toEqual([]);
@@ -361,7 +374,8 @@ describe("spec 0040: the Claude sessions", () => {
       }
     };
     // Windows refuses to delete a folder that a running process has as its working directory.
-    for (let i = 0; i < 50 && running(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    for (let i = 0; i < 300 && running(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(running(), "the session's process ended").toBe(false);
   });
 });
 
@@ -386,6 +400,7 @@ describe("spec 0040: CI, guards and the pull request description", () => {
     expect(sensitiveChanges(files, false)).toEqual([".githooks/guard.mjs", ".github/workflows/ci.yml", ".claude/settings.json", "scripts/orchestrator/build.md", "scripts/orchestrator.mjs", "scripts/tidy.mjs"]);
     expect(sensitiveChanges(["src/a.ts"], true)).toEqual(["package.json (scripts)"]);
     expect(seedChanges(files)).toEqual(["supabase/seed.sql", "supabase/seed_extra.sql"]);
+    expect(dependencyChanges([...files, "package-lock.json"])).toEqual(["package.json", "package-lock.json"]);
     expect(changedRemotes({ production: "a", backup: "b", gone: "c" }, { production: "x", backup: "b", gone: null })).toEqual(["production"]);
     expect(changedRemotes({ production: null }, { production: "x" })).toEqual([]);
     expect(changedRemotes(undefined, { production: "x" })).toEqual([]);

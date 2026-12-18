@@ -16,6 +16,7 @@ import {
   checksState,
   claudeArgs,
   CLAUDE_STEPS,
+  dependencyChanges,
   dropMessage,
   fill,
   foreignAuthors,
@@ -423,9 +424,14 @@ export const STEPS = {
     const head = ops.head(task.worktree);
     const remote = ops.remoteState(task.worktree, task.branch);
     if (remote === "diverged") throw new Hold(`origin/${task.branch} has commits that the local branch does not have: someone else pushed to it`);
-    const sensitive = sensitiveChanges(ops.changedFiles(task.worktree), ops.packageScriptsChanged(task.worktree));
+    const changed = ops.changedFiles(task.worktree);
+    const sensitive = sensitiveChanges(changed, ops.packageScriptsChanged(task.worktree));
     if (sensitive.length && task.approved?.sensitive !== head) {
       throw new Hold(`the branch changes ${sensitive.join(", ")}, which run with the rights of the orchestrator, CI or git. Read the diff of ${short(head)}; resume ${task.number} approves it`, { approve: "sensitive", head });
+    }
+    const dependencies = dependencyChanges(changed);
+    if (dependencies.length && task.approved?.dependencies !== head) {
+      throw new Hold(`needs owner: dependency change in ${dependencies.join(", ")}. A session does not install packages, since node_modules is shared with the primary checkout; install them there, check the diff of ${short(head)}, then resume ${task.number} approves it`, { approve: "dependencies", head });
     }
     applyRequirementMarks(task, ctx, issue);
     const body = withReviewedCommit(readOr(task.files.body, ""), task.reviewed);

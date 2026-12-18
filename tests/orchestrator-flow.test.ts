@@ -542,6 +542,24 @@ describe("spec 0040: guards before a push and before a merge", () => {
     expect(merge.w.calls.some((c) => /^pr (ready|merge)/.test(c))).toBe(false);
   });
 
+  it("AC-4, AC-16: a dependency change in package.json or package-lock.json is held before the push for the owner; resume approves that head", async () => {
+    const t = setup();
+    await t.run();
+    await t.run();
+    t.writeBody();
+    t.finish(t.w.launches[0], "ORCH-OK");
+    await t.run();
+    await t.run();
+    t.w.changed = ["src/a.ts", "package-lock.json"];
+    await t.run();
+    expect(t.task().hold).toMatchObject({ approve: "dependencies", head: sha("1") });
+    expect(t.task().hold.reason).toMatch(/^needs owner: dependency change in package-lock\.json/);
+    expect(t.w.calls.some((c) => c.startsWith("push"))).toBe(false);
+    resume(t.ctx.store, 160);
+    await t.run();
+    expect(t.w.calls.some((c) => c.startsWith("push"))).toBe(true);
+  });
+
   it("AC-16: a branch that changes CI, hooks, the orchestrator or package scripts is held before the push; resume approves that head", async () => {
     const t = setup();
     await t.run();

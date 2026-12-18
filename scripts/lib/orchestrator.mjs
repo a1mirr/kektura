@@ -144,7 +144,7 @@ export function sessionOutcome(out, exit, role) {
 
 const READ_ONLY = ["Read", "Grep", "Glob", "Bash(ls*)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)"];
 const GIT_READ = ["status", "log", "diff", "show", "rev-parse", "ls-files", "merge-base"].map((sub) => `Bash(git ${sub}*)`);
-const NPM_SCRIPTS = ["check", "typecheck", "lint", "test", "types:gen", "types:check", "testdb:start", "testdb:reset", "testdb:stop"];
+const NPM_SCRIPTS = ["check", "typecheck", "lint", "test", "build", "types:gen", "types:check", "testdb:start", "testdb:reset", "testdb:stop"];
 
 export function allowedTools(role) {
   if (role === "review") {
@@ -163,29 +163,46 @@ export function allowedTools(role) {
     "Bash(git restore *)",
     "Bash(git rm *)",
     "Bash(git mv *)",
+    "Bash(git stash)",
+    "Bash(git stash push*)",
+    "Bash(git stash pop*)",
+    "Bash(git stash list*)",
+    "Bash(mkdir *)",
+    "Bash(find *)",
+    "Bash(sed -n *)",
     ...NPM_SCRIPTS.map((script) => `Bash(npm run ${script})`),
     "Bash(npm test)",
     "Bash(npm test -- *)",
-    "Bash(npm install)",
-    "Bash(npm install *)",
-    "Bash(npm ci)",
     "Bash(node scripts/build-data.mjs *)",
     "Bash(npx tsc --noEmit)",
+    "Bash(npx tsc --noEmit *)",
+    "Bash(npx eslint)",
     "Bash(npx eslint *)",
+    "Bash(npx vitest run)",
     "Bash(npx vitest run *)",
   ];
 }
 
+// node_modules of a task's worktree is a junction to the primary checkout's: an install there changes the primary's.
 export const DENIED_TOOLS = [
   "Bash(git push*)",
   "Bash(git -C*)",
   "Bash(git -c*)",
   "Bash(git remote*)",
   "Bash(git config*)",
-  "Bash(git grep*-O*)",
-  "Bash(git grep*--open*)",
+  "Bash(git grep -O*)",
+  "Bash(git grep * -O*)",
+  "Bash(git grep --open*)",
+  "Bash(git grep * --open*)",
+  "Bash(find * -exec*)",
+  "Bash(find * -ok*)",
+  "Bash(find * -delete*)",
+  "Bash(npm install*)",
+  "Bash(npm i)",
+  "Bash(npm i *)",
+  "Bash(npm ci*)",
   "Bash(gh pr merge*)",
-  "Bash(*--admin*)",
+  "Bash(gh *--admin*)",
   "Bash(gh api*)",
 ];
 
@@ -287,6 +304,8 @@ export function sensitiveChanges(files, packageScriptsChanged) {
   const found = files.filter((file) => /^\.githooks\/|^\.github\/|^\.claude\/|^scripts\/orchestrator\//.test(file) || ORCHESTRATOR_FILES.includes(file));
   return packageScriptsChanged ? [...found, "package.json (scripts)"] : found;
 }
+
+export const dependencyChanges = (files) => files.filter((file) => file === "package.json" || file === "package-lock.json");
 
 export const seedChanges = (files) => files.filter((file) => /^supabase\/seed[^/]*\.sql$/.test(file));
 
