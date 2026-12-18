@@ -212,6 +212,8 @@ describe("spec 0040: the Claude sessions", () => {
     "git worktree add ../elsewhere",
     "git grep -Ocalc pattern",
     "git grep -nOecho x",
+    "git difftool -y --extcmd=calc HEAD~1",
+    "git show-ref",
     "git grep --op=echo x",
     "find . -delete",
     "find -exec rm {} +",

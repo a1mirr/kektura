@@ -143,7 +143,9 @@ export function sessionOutcome(out, exit, role) {
 }
 
 const READ_ONLY = ["Read", "Grep", "Glob", "Bash(ls*)", "Bash(cat *)", "Bash(head *)", "Bash(tail *)", "Bash(wc *)", "Bash(grep *)"];
-const GIT_READ = ["status", "log", "diff", "show", "rev-parse", "ls-files", "merge-base"].map((sub) => `Bash(git ${sub}*)`);
+const GIT_READ = ["status", "log", "diff", "show", "rev-parse", "ls-files", "merge-base"]
+  // A whole word: a bare prefix (git diff*) also lets through git difftool --extcmd=<cmd>, which starts a program.
+  .flatMap((sub) => [`Bash(git ${sub})`, `Bash(git ${sub} *)`]);
 const NPM_SCRIPTS = ["check", "typecheck", "lint", "test", "build", "types:gen", "types:check", "testdb:start", "testdb:reset", "testdb:stop"];
 
 export function allowedTools(role) {
