@@ -214,6 +214,9 @@ describe("spec 0040: the Claude sessions", () => {
     "git grep -nOecho x",
     "git difftool -y --extcmd=calc HEAD~1",
     "git show-ref",
+    "git log -1 --output=.git/hooks/pre-commit",
+    "git diff --out=x HEAD",
+    "git show --output=x",
     "git grep --op=echo x",
     "find . -delete",
     "find -exec rm {} +",
@@ -264,7 +267,7 @@ describe("spec 0040: the Claude sessions", () => {
     }
     expect(allowedTools("build").filter((tool) => /^Bash\(gh /.test(tool))).toEqual([]);
     expect(allowedTools("build").filter((tool) => /npm (install|ci|i)\b/.test(tool))).toEqual([]);
-    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "git grep -Ocalc x", "git grep x --open-files-in-pager=calc", "git grep -n x -Ocalc", "git grep -nOecho x", "git grep --op=echo x", "git grep -n x --open-files-in-pager=calc", "gh pr merge 1", "gh pr merge 5 --admin", "gh api repos", "npm install", "npm install left-pad", "npm i", "npm i left-pad", "npm ci"]) {
+    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "git grep -Ocalc x", "git grep x --open-files-in-pager=calc", "git grep -n x -Ocalc", "git grep -nOecho x", "git grep --op=echo x", "git log --output=x", "git diff --out=x HEAD", "git grep -n x --open-files-in-pager=calc", "gh pr merge 1", "gh pr merge 5 --admin", "gh api repos", "npm install", "npm install left-pad", "npm i", "npm i left-pad", "npm ci"]) {
       expect(allows(DENIED_TOOLS, command), command).toBe(true);
     }
     expect(builder.slice(builder.indexOf("--disallowedTools") + 1, builder.indexOf("--disallowedTools") + 1 + DENIED_TOOLS.length)).toEqual(DENIED_TOOLS);

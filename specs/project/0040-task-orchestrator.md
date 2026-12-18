@@ -89,7 +89,8 @@ no work and repeats no step, and where it cannot go on by the rules it stops and
   `git branch --show-current`, `git fetch origin` (with or without `main`) and `npm run check`. Every command the
   prompts and the reviewer's brief tell a session to run is on its role's list. Denied to both: `git push`, `git -C`,
   `git -c`, `git remote`, `git config`, `git grep` (its `-O`, also bundled as `-nO…`, and `--open-files-in-pager`, also abbreviated as `--op…`, start a
-  program; the Grep tool and `grep` search instead), `npm install`, `npm i` and
+  program; the Grep tool and `grep` search instead), a `git` command with `--output` (also abbreviated: it writes any
+  file), `npm install`, `npm i` and
   `npm ci`, `gh pr merge`, `gh api` and a `gh` command with `--admin` (a search for the text `--admin` stays allowed); neither may push, merge, fetch from another remote, add a worktree, change git's
   configuration or write to GitHub (a requirement is marked by the orchestrator, AC-2). Behind that: the variables of the
   Telegram bot and Supabase are cleared in the session's script; the marker variable `KEKTURA_ORCHESTRATOR_SESSION` is set,

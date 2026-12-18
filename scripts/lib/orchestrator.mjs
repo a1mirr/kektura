@@ -192,6 +192,8 @@ export const DENIED_TOOLS = [
   "Bash(git config*)",
   // All of git grep: -O<cmd> starts a program, bundled (-nO<cmd>) or abbreviated (--op=<cmd>) too. Grep and grep search instead.
   "Bash(git grep*)",
+  // --output=<file> (or --out=…) on log, diff and show writes any file, a git hook included.
+  "Bash(git *--ou*)",
   "Bash(npm install*)",
   "Bash(npm i)",
   "Bash(npm i *)",
