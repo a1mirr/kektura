@@ -135,6 +135,7 @@ checks, ships and is run). The headings below only group the index: moving a spe
 | [0021](project/0021-pull-requests-only.md) | main only changes through pull requests (a GitHub ruleset and a pre-push guard; opening, merging and cleaning up with gh); work happens in worktrees from a fresh origin/main (worktree guard hook, tidy) | Done |
 | [0022](project/0022-fresh-context-review.md) | A fresh-context agent reviews every change before it is merged | Done |
 | [0034](project/0034-specs-and-tasks.md) | Specs and tasks: how work is written down | Done |
+| [0040](project/0040-task-orchestrator.md) | Task orchestrator: carries tasks labelled `auto` through the workflow in ticks that survive a reboot, merges on its own, holds and asks | Done |
 
 #### Delivery and operations
 

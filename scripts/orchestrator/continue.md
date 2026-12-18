@@ -1,0 +1,1 @@
+This session was interrupted before it finished: its process stopped (a crash, a shutdown or a reboot). Look at the worktree as it is now (`git status`, `git log`), carry on from where you stopped, and finish the job you were given, ending your last message with its verdict line.
