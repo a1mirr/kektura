@@ -12,6 +12,7 @@ import {
   checksState,
   claudeArgs,
   DENIED_TOOLS,
+  dropMessage,
   fill,
   foreignAuthors,
   holdMessage,
@@ -35,6 +36,7 @@ import {
   statusLines,
   verdict,
   withReviewedCommit,
+  withSessionVariables,
 } from "../scripts/lib/orchestrator.mjs";
 import { DryRun, installPaths, isPaused, MUTATING_OPS, pause, primaryOf, realOps, stateStore, takeLock, unpause } from "../scripts/orchestrator.mjs";
 
@@ -102,7 +104,7 @@ describe("spec 0040: the queue and who is listened to", () => {
     expect(file).toBe("# #7: T\n\nBody\n\n## Comment by the owner, 2026-12-01\n\nMine\n");
   });
 
-  it("AC-10: ticks off and strikes requirements from the session's file, once, and names the ones it cannot find", () => {
+  it("AC-2: ticks off and strikes requirements from the session's file, once, and names the ones it cannot find", () => {
     const body = "## Requirements\n\n- [ ] **R-1**: one\n- [ ] **R-2**: two\n- [ ] **R-10**: ten\n";
     const first = markRequirements(body, "R-1: done\nR-2: struck: dropped with the owner\nR-7: done\nnot a mark\n");
     expect(first.body).toBe("## Requirements\n\n- [x] **R-1**: one\n- [ ] ~~**R-2**: two~~ (struck: dropped with the owner)\n- [ ] **R-10**: ten\n");
@@ -158,6 +160,8 @@ const allows = (rules: string[], command: string) =>
     const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
     return pattern !== undefined && ruleRegExp(pattern).test(command);
   });
+const permitted = (role: string, command: string) => allows(allowedTools(role), command) && !allows(DENIED_TOOLS, command);
+const commandsIn = (text: string) => [...text.matchAll(/`((?:git|npm|npx|node|gh) [^`]+)`/g)].map((m) => m[1]);
 
 describe("spec 0040: the Claude sessions", () => {
   const builder = claudeArgs({ role: "build", sessionId: "11111111-2222-4333-8444-555555555555", addDir: "/state/tasks/160", name: "orchestrator #160 build" });
@@ -191,6 +195,7 @@ describe("spec 0040: the Claude sessions", () => {
     const posix = sessionScript("linux", { cwd: "/r", claude: "claude", args: ["-p"], prompt: "/p", out: "/o", err: "/e", exit: "/x", variables: sessionVariables({}) });
     expect(posix).toContain("export KEKTURA_ORCHESTRATOR_SESSION='1'\n");
     expect(posix).toContain("unset TELEGRAM_BOT_TOKEN\n");
+    expect(withSessionVariables({ PATH: "/bin", TELEGRAM_CHAT_ID: "c", SUPABASE_DB_URL: "d" })).toEqual({ PATH: "/bin", ENABLE_CLAUDEAI_MCP_SERVERS: "false", KEKTURA_ORCHESTRATOR_SESSION: "1" });
   });
 
   const writes = [
@@ -220,24 +225,58 @@ describe("spec 0040: the Claude sessions", () => {
   ];
 
   it("AC-4: matched the way Claude Code matches Bash rules, the builder's allowlist lets through no push, remote, config, merge, worktree or GitHub write", () => {
-    const allowed = allowedTools("build");
-    for (const command of writes) expect(allows(allowed, command), command).toBe(false);
-    for (const command of ["git status --short", "git log --oneline -5", "git add src/a.ts", 'git commit -m "Do it"', "git restore src/a.ts", "npm run check", "npm run types:gen", "npm test -- tests/a.test.ts", "npx vitest run tests/a.test.ts"]) {
-      expect(allows(allowed, command), command).toBe(true);
+    for (const command of writes) expect(permitted("build", command), command).toBe(false);
+    for (const command of [
+      "git status --short",
+      "git log --oneline -5",
+      "git add src/a.ts",
+      'git commit -m "Do it"',
+      "git restore src/a.ts",
+      "npm run check",
+      "npm run types:gen",
+      "npm run testdb:reset",
+      "npm test -- tests/a.test.ts",
+      "npx vitest run tests/a.test.ts",
+      "npm install",
+      "npm install some-package",
+      "npm ci",
+      "node scripts/build-data.mjs stamps.gpx route.gpx",
+    ]) {
+      expect(permitted("build", command), command).toBe(true);
     }
-    expect(allowed.filter((tool) => /^Bash\(gh /.test(tool))).toEqual([]);
-    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "gh pr merge 1", "gh api repos", "x --admin"]) expect(allows(DENIED_TOOLS, command), command).toBe(true);
+    expect(allowedTools("build").filter((tool) => /^Bash\(gh /.test(tool))).toEqual([]);
+    for (const command of ["git push origin x", "git -C . status", "git -c a=b log", "git grep -Ocalc x", "git grep x --open-files-in-pager=calc", "gh pr merge 1", "gh api repos", "x --admin"]) {
+      expect(allows(DENIED_TOOLS, command), command).toBe(true);
+    }
     expect(builder.slice(builder.indexOf("--disallowedTools") + 1, builder.indexOf("--disallowedTools") + 1 + DENIED_TOOLS.length)).toEqual(DENIED_TOOLS);
   });
 
-  it("AC-4: the reviewer is the fresh-reviewer agent with reading commands only, and the verdict format in its system prompt", () => {
+  it("AC-4: the reviewer is the fresh-reviewer agent with reading commands only and no GitHub access, and the verdict format in its system prompt", () => {
     expect(after(reviewer, "--agent")).toBe("fresh-reviewer");
-    const allowed = allowedTools("review");
-    for (const command of [...writes, "git commit -m x", "git add .", "npm run lint", "git fetch origin feature"]) expect(allows(allowed, command), command).toBe(false);
-    for (const command of ["git fetch origin", "git diff origin/main...HEAD", "gh issue view 160 --comments", "gh pr view --json body", "npm run check"]) expect(allows(allowed, command), command).toBe(true);
-    expect(allowed.filter((tool) => /^(Edit|Write|NotebookEdit)$/.test(tool))).toEqual([]);
+    for (const command of [...writes, "git commit -m x", "git add .", "npm run lint", "git fetch origin feature", "gh issue view 160 --comments", "gh pr view --json body", "gh pr diff 5"]) {
+      expect(permitted("review", command), command).toBe(false);
+    }
+    for (const command of ["git fetch origin", "git diff origin/main...HEAD", "git grep -n friends specs/", "git branch --show-current", "npm run check"]) {
+      expect(permitted("review", command), command).toBe(true);
+    }
+    expect(allowedTools("review").filter((tool) => /^(Edit|Write|NotebookEdit)$|^Bash\(gh /.test(tool))).toEqual([]);
     expect(after(reviewer, "--append-system-prompt")).toBe("End with ORCH-REVIEW.");
-    expect(reviewer).not.toContain("--add-dir");
+  });
+
+  it("AC-4, AC-5: every command the prompts tell a session to run is allowed for its role; the reviewer's GitHub commands are replaced by files", () => {
+    const sample = (command: string) => command.replace(/\{\{REVIEWED\}\}/g, "abc1234").replace(/<base>/g, "origin/main").replace(/ N\b/g, " 160");
+    const runs = (role: string, command: string) => permitted(role, command) || permitted(role, `${command} x`);
+    const builderCommands = ["build", "fix", "continue"].flatMap((name) => commandsIn(read(`scripts/orchestrator/${name}.md`)));
+    expect(builderCommands).toEqual(expect.arrayContaining(["git status", "npm run check"]));
+    for (const command of builderCommands) expect(runs("build", sample(command)), command).toBe(true);
+    const review = read("scripts/orchestrator/review.md");
+    const replaced = ["gh issue view", "gh pr view"];
+    for (const command of replaced) expect(review).toContain(`\`${command}\``);
+    const brief = read(".claude/agents/fresh-reviewer.md");
+    const steps = brief.slice(brief.indexOf("## How to review"), brief.indexOf("## What to look for"));
+    const told = [...commandsIn(review), ...commandsIn(steps)].filter((command) => !replaced.some((gh) => command.startsWith(gh)) && command !== "npm run e2e");
+    expect(told).toEqual(expect.arrayContaining(["git fetch origin", "git grep", "npm run check"]));
+    for (const command of told) expect(runs("review", sample(command)), command).toBe(true);
   });
 
   it("AC-5: the prompts are files in the repository; the builder's and the fixer's ask for the verdict line and read the task from the orchestrator's file", () => {
@@ -255,6 +294,9 @@ describe("spec 0040: the Claude sessions", () => {
     const review = read("scripts/orchestrator/review.md");
     expect(review).toMatch(/ORCH-REVIEW: no findings/);
     expect(review).toMatch(/ORCH-MIGRATIONS: compatible/);
+    expect(review).toContain("{{ISSUE_FILE}}");
+    expect(review).toContain("{{PR_FILE}}");
+    expect(review).toMatch(/It has no GitHub access/);
     expect(review, "it goes through a batch file argument").not.toMatch(/["%]/);
     expect(() => fill("#{{NUMBER}} {{MISSING}}", { NUMBER: 1 })).toThrow(/MISSING/);
     expect(fill("#{{NUMBER}} on {{BRANCH}}", { NUMBER: 3, BRANCH: "tasks/3-x" })).toBe("#3 on tasks/3-x");
@@ -367,11 +409,15 @@ describe("spec 0040: CI, guards and the pull request description", () => {
     expect(bodyProblems(filled, 16)).toEqual(['no "Closes #16" line']);
   });
 
-  it("AC-16: the hold comment names the step, the reason and resume, without a local path", () => {
+  it("AC-16, AC-22: the hold comment names the step, the reason, resume and drop, without a local path; the drop comment names what is left", () => {
     const text = holdMessage({ number: 160, step: "review", reason: "the review-round limit is reached", logs: ".claude/orchestrator/logs" });
     expect(text).toMatch(/#160 on hold at the step "review"/);
     expect(text).toContain("> the review-round limit is reached");
     expect(text).toContain("node scripts/orchestrator.mjs resume 160");
+    expect(text).toContain("`drop 160` gives it up");
+    expect(dropMessage({ number: 160, step: "ci", branch: "tasks/160-x", pr: 200 })).toBe(
+      'The task orchestrator (spec 0040) dropped #160 at the step "ci" on the owner\'s command and took the labels `auto` and `in progress` off it. The branch `tasks/160-x` and pull request #200 are left as they are.',
+    );
     expect(text).not.toMatch(/[A-Z]:\\|\/Users\/|\/home\//);
   });
 });
@@ -575,6 +621,32 @@ describe("spec 0040: git as the steps read it, against a bare origin and a clone
     expect(ops().packageScriptsChanged(wt)).toBe(true);
   });
 
+  it("AC-8, AC-16: scripts changed on main after the branch started are not the branch's change; contains sees the merged main", () => {
+    const fresh = path.join(primary, ".claude", "worktrees", "2-y");
+    git(primary, "fetch", "-q", "origin");
+    git(primary, "worktree", "add", "-q", "--no-track", "-b", "tasks/2-y", fresh, "origin/main");
+    git(other, "fetch", "-q", "origin");
+    git(other, "checkout", "-q", "-B", "main", "origin/main");
+    commit(other, "package.json", JSON.stringify({ scripts: { check: "y", lint: "z" } }));
+    git(other, "push", "-q", "origin", "main");
+    git(fresh, "fetch", "-q", "origin");
+    expect(ops().packageScriptsChanged(fresh)).toBe(false);
+    const target = ops().mainHead(fresh);
+    expect(ops().contains(fresh, target)).toBe(false);
+    git(fresh, "merge", "-q", "--no-edit", "origin/main");
+    expect(ops().contains(fresh, target)).toBe(true);
+    expect(ops().packageScriptsChanged(fresh)).toBe(false);
+  });
+
+  it("AC-4: npm run check runs with the session marker set", () => {
+    const dir = temp();
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name: "probe", private: true, scripts: { check: "node check.mjs" } }));
+    fs.writeFileSync(path.join(dir, "check.mjs"), 'console.log("marker=" + process.env.KEKTURA_ORCHESTRATOR_SESSION);\n');
+    const log = path.join(dir, "logs", "check.log");
+    expect(ops().npmCheck(dir, log)).toBe(true);
+    expect(fs.readFileSync(log, "utf8")).toMatch(/^marker=1$/m);
+  });
+
   it("AC-20: install registers the primary checkout's files even when it runs from a worktree", () => {
     expect(path.resolve(primaryOf(wt))).toBe(path.resolve(primary));
     const paths = installPaths(primaryOf(wt), { systemRoot: "C:\\Windows", node: "node" });
@@ -588,7 +660,10 @@ describe("spec 0040: status, dry runs and the command line", () => {
   it("AC-18: shows the queue with its reasons, the step, attempts, last verdict, the session and where the logs are", () => {
     const lines = statusLines({
       state: {
-        history: [{ number: 150, pr: 151, at: "2026-12-15T10:00:00.000Z" }],
+        history: [
+          { number: 150, pr: 151, at: "2026-12-15T10:00:00.000Z" },
+          { number: 155, pr: 157, step: "ci", at: "2026-12-15T12:00:00.000Z", dropped: true },
+        ],
         task: {
           number: 160,
           title: "Task 160",
@@ -625,6 +700,7 @@ describe("spec 0040: status, dry runs and the command line", () => {
     expect(lines).toMatch(/#162 Task 162: ready/);
     expect(lines).toMatch(/#161 Task 161: not started, its Open questions are not settled: which\?/);
     expect(lines).toMatch(/Finished: #150 through pull request #151/);
+    expect(lines).toMatch(/Dropped: #155 at the step "ci" at 2026-12-15T12:00:00\.000Z/);
   });
 
   it("AC-18: says when it is paused and when a task is on hold, with the local details", () => {
@@ -635,7 +711,7 @@ describe("spec 0040: status, dry runs and the command line", () => {
       stateDir: "/st",
     }).join("\n");
     expect(lines).toMatch(/Orchestrator: paused/);
-    expect(lines).toMatch(/ON HOLD since 2026-12-16T10:00:00Z: a tool call was denied: Bash \(resume 7 continues it\)/);
+    expect(lines).toMatch(/ON HOLD since 2026-12-16T10:00:00Z: a tool call was denied: Bash \(resume 7 continues it; drop 7 gives it up\)/);
     expect(lines).toMatch(/Details: Bash git push/);
     expect(lines).toMatch(/Queue .*:\n {2}empty/);
   });
@@ -651,15 +727,17 @@ describe("spec 0040: status, dry runs and the command line", () => {
   });
 
   it("AC-21: every command but status refuses to run in a session the orchestrator started; an unknown argument prints the usage", () => {
-    const run = (args: string[], env: Record<string, string> = {}) =>
-      spawnSync(process.execPath, [path.join(root, "scripts", "orchestrator.mjs"), ...args], { cwd: root, encoding: "utf8", env: { ...process.env, ...env } });
-    for (const command of [["tick"], ["tick", "--dry-run"], ["pause"], ["resume"], ["install"]]) {
+    const outside: NodeJS.ProcessEnv = { ...process.env };
+    delete outside.KEKTURA_ORCHESTRATOR_SESSION;
+    const run = (args: string[], extra: Record<string, string> = {}) =>
+      spawnSync(process.execPath, [path.join(root, "scripts", "orchestrator.mjs"), ...args], { cwd: root, encoding: "utf8", env: { ...outside, ...extra } });
+    for (const command of [["tick"], ["tick", "--dry-run"], ["pause"], ["resume"], ["drop", "7"], ["install"]]) {
       const inSession = run(command, { KEKTURA_ORCHESTRATOR_SESSION: "1" });
       expect(inSession.status, command.join(" ")).toBe(1);
       expect(inSession.stderr).toMatch(/A session started by the orchestrator cannot drive it/);
     }
     const unknown = run(["tick", "--force"]);
     expect(unknown.status).toBe(1);
-    expect(unknown.stderr).toMatch(/^Usage: node scripts\/orchestrator\.mjs tick \[--dry-run\] \| status \| pause \| resume/);
+    expect(unknown.stderr).toMatch(/^Usage: node scripts\/orchestrator\.mjs tick \[--dry-run\] \| status \| pause \| resume \[<issue number>\] \| drop <issue number>/);
   });
 });

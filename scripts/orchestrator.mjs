@@ -16,11 +16,13 @@ import {
   checksState,
   claudeArgs,
   CLAUDE_STEPS,
+  dropMessage,
   fill,
   foreignAuthors,
   holdMessage,
   IN_PROGRESS,
   issueFile,
+  labelNames,
   launchedPid,
   launcher,
   markRequirements,
@@ -45,6 +47,7 @@ import {
   slug,
   statusLines,
   withReviewedCommit,
+  withSessionVariables,
 } from "./lib/orchestrator.mjs";
 
 export class DryRun extends Error {}
@@ -217,6 +220,8 @@ function newTask(item, ctx) {
       issue: path.join(dir, "issue.md"),
       requirements: path.join(dir, "requirements.txt"),
       issueBody: path.join(dir, "issue-body.md"),
+      reviewIssue: path.join(dir, "review-input", "issue.md"),
+      reviewPr: path.join(dir, "review-input", "pull-request.md"),
     },
     step: "start",
     status: "ready",
@@ -224,6 +229,7 @@ function newTask(item, ctx) {
     reviews: 0,
     reviewed: null,
     migrations: null,
+    updating: null,
     approved: {},
     pr: null,
     session: null,
@@ -236,25 +242,33 @@ function newTask(item, ctx) {
   };
 }
 
-function guardThread(task, ctx) {
-  const owner = ctx.owner();
+function guardIssue(task, ctx, after = "") {
   const issue = ctx.ops.issueThread(task.number);
-  if (issue.state !== "OPEN") throw new Hold(`#${task.number} is no longer open`);
+  if (issue.state !== "OPEN") throw new Hold(`#${task.number} was closed${after}`);
+  const labels = labelNames(issue.labels);
+  const missing = ["task", "auto"].filter((label) => !labels.includes(label));
+  if (missing.length) throw new Hold(`#${task.number} is no longer labelled ${missing.join(" and ")}${after}`);
+  return issue;
+}
+
+function guardThread(task, ctx, after = "") {
+  const issue = guardIssue(task, ctx, after);
+  const owner = ctx.owner();
   const onIssue = foreignAuthors(issue, owner);
   const onPr = task.pr ? foreignAuthors(ctx.ops.prThread(task.pr), owner) : [];
   if (onIssue.length || onPr.length) {
     const where = [onIssue.length ? `#${task.number} (${onIssue.join(", ")})` : "", onPr.length ? `pull request #${task.pr} (${onPr.join(", ")})` : ""].filter(Boolean);
-    throw new Hold(`someone other than the repository owner wrote on ${where.join(" and ")}; a session reads only the owner's text, since anyone can write on a public repository. Delete or move that text, then resume`);
+    throw new Hold(`someone other than the repository owner wrote on ${where.join(" and ")}${after}; a session reads only the owner's text, since anyone can write on a public repository. Delete or move that text, then resume`);
   }
   return issue;
 }
 
-function checkRemotes(task, ctx, session) {
-  const changed = changedRemotes(session.remotes, ctx.ops.remoteHeads());
+function checkRemotes(ctx, before, what) {
+  const changed = changedRemotes(before, ctx.ops.remoteHeads());
   if (!changed.length) return;
-  throw new Hold(`the remote ${changed.join(", ")} changed while the ${session.role} session ${session.sessionId} ran; only a deploy may change it. Find out what happened before anything else`, {
+  throw new Hold(`the remote ${changed.join(", ")} changed while ${what} ran; only a deploy may change it. Find out what happened before anything else`, {
     alert: true,
-    detail: `before: ${JSON.stringify(session.remotes)}`,
+    detail: `before: ${JSON.stringify(before)}`,
   });
 }
 
@@ -264,15 +278,20 @@ function launchSession(task, ctx, { role, prompt, resume, appendSystemPrompt = n
   const resumes = resume ? previous.resumes + 1 : 0;
   const base = path.join(ctx.stateDir, "logs", `${task.number}-${task.step}-${sessionId}${resume ? `-resume${resumes}` : ""}`);
   const files = { prompt: `${base}.prompt.md`, out: `${base}.json`, err: `${base}.log`, exit: `${base}.exit`, script: `${base}.${ctx.platform === "win32" ? "cmd" : "sh"}` };
-  const args = claudeArgs({ role, sessionId, resume, addDir: role === "review" ? null : taskDir(task), appendSystemPrompt, name: `orchestrator #${task.number} ${task.step}` });
+  const input = role === "review" ? path.dirname(task.files.reviewIssue) : taskDir(task);
+  const args = claudeArgs({ role, sessionId, resume, addDir: input, appendSystemPrompt, name: `orchestrator #${task.number} ${task.step}` });
   const head = resume ? previous.head : ctx.ops.head(task.worktree);
   const thread = guardThread(task, ctx);
   if (ctx.dryRun) {
     ctx.say(`Would start a ${role} session in ${task.worktree}: claude ${args.join(" ")}`);
     throw new DryRun();
   }
-  fs.mkdirSync(taskDir(task), { recursive: true });
-  if (role !== "review") fs.writeFileSync(task.files.issue, issueFile(thread, ctx.owner()));
+  fs.mkdirSync(input, { recursive: true });
+  const issueText = issueFile(thread, ctx.owner());
+  if (role === "review") {
+    fs.writeFileSync(task.files.reviewIssue, issueText);
+    fs.writeFileSync(task.files.reviewPr, readOr(task.files.body, ""));
+  } else fs.writeFileSync(task.files.issue, issueText);
   task.session = { role, sessionId, resumes, startedAt: ctx.now(), boot: ctx.boot, pid: null, head, files, remotes: ctx.ops.remoteHeads() };
   ctx.save();
   try {
@@ -303,10 +322,10 @@ async function claudeStep(task, ctx, { role, prompt, appendSystemPrompt = null, 
     }
     ctx.ops.kill(session.pid);
     task.session = null;
-    checkRemotes(task, ctx, session);
+    checkRemotes(ctx, session.remotes, `the ${role} session ${session.sessionId}`);
     throw new Error(`the ${role} session ran for more than ${limit} and was stopped`);
   }
-  checkRemotes(task, ctx, session);
+  checkRemotes(ctx, session.remotes, `the ${role} session ${session.sessionId}`);
   if (exit === null) {
     if (session.resumes < 1) {
       ctx.journal({ task: task.number, step: task.step, event: "session-gone", sessionId: session.sessionId, detail: "no result and no process: continuing it with --resume" });
@@ -315,6 +334,7 @@ async function claudeStep(task, ctx, { role, prompt, appendSystemPrompt = null, 
     task.session = null;
     throw new Error(`the ${role} session stopped without a result again after it was resumed: the step starts over`);
   }
+  guardThread(task, ctx, ` while the ${role} session ${session.sessionId} ran, so its result is discarded`);
   const outcome = sessionOutcome(readOr(session.files.out, ""), exit, role);
   if (outcome.denied) {
     task.lastVerdict = `${role}: a tool call was denied`;
@@ -345,10 +365,9 @@ const templateValues = (task) => ({
   REPORT_FILE: task.report ?? "(none)",
 });
 
-function applyRequirementMarks(task, ctx) {
+function applyRequirementMarks(task, ctx, issue) {
   const marks = readOr(task.files.requirements);
   if (!marks) return;
-  const issue = ctx.ops.issueThread(task.number);
   const { body, unknown } = markRequirements(issue.body, marks);
   if (unknown.length) ctx.journal({ task: task.number, step: task.step, event: "requirements-unknown", ids: unknown });
   if (body === issue.body) return;
@@ -360,6 +379,7 @@ export const STEPS = {
   async start(task, ctx) {
     const { ops } = ctx;
     ops.fetch(ctx.primary);
+    guardIssue(task, ctx);
     ops.addLabel(task.number, IN_PROGRESS);
     const branch = ops.branchState(task.branch);
     if (branch.worktree) task.worktree = branch.worktree;
@@ -386,13 +406,20 @@ export const STEPS = {
     if (!readOr(task.files.title, "").trim()) problems.push("no title");
     if (problems.length) throw new Hold(`the pull request description in ${rel(ctx, task.files.body)} has ${problems.join(", ")}`);
     const log = path.join(ctx.stateDir, "logs", `${task.number}-check.log`);
-    if (!ops.npmCheck(task.worktree, log)) throw new Error(`npm run check failed (${rel(ctx, log)})`);
+    const remotes = ops.remoteHeads();
+    const passed = ops.npmCheck(task.worktree, log);
+    checkRemotes(ctx, remotes, "npm run check");
+    if (!passed) throw new Error(`npm run check failed (${rel(ctx, log)})`);
     return { next: "publish" };
   },
 
   publish(task, ctx) {
     const { ops } = ctx;
     ops.fetch(task.worktree);
+    let pr = ops.prForBranch(task.branch);
+    if (pr?.state === "MERGED") return { next: "cleanup" };
+    if (pr?.state === "CLOSED") throw new Hold(`pull request #${pr.number} was closed without a merge`);
+    const issue = guardIssue(task, ctx);
     const head = ops.head(task.worktree);
     const remote = ops.remoteState(task.worktree, task.branch);
     if (remote === "diverged") throw new Hold(`origin/${task.branch} has commits that the local branch does not have: someone else pushed to it`);
@@ -400,12 +427,9 @@ export const STEPS = {
     if (sensitive.length && task.approved?.sensitive !== head) {
       throw new Hold(`the branch changes ${sensitive.join(", ")}, which run with the rights of the orchestrator, CI or git. Read the diff of ${short(head)}; resume ${task.number} approves it`, { approve: "sensitive", head });
     }
-    applyRequirementMarks(task, ctx);
+    applyRequirementMarks(task, ctx, issue);
     const body = withReviewedCommit(readOr(task.files.body, ""), task.reviewed);
     if (body !== readOr(task.files.body)) writeFile(ctx, task.files.body, body);
-    let pr = ops.prForBranch(task.branch);
-    if (pr?.state === "MERGED") return { next: "cleanup" };
-    if (pr?.state === "CLOSED") throw new Hold(`pull request #${pr.number} was closed without a merge`);
     if (pr && pr.body.replace(/\r\n/g, "\n").trim() !== body.replace(/\r\n/g, "\n").trim()) ops.editPrBody(pr.number, task.files.body);
     if (remote !== "same") ops.push(task.worktree, task.branch);
     if (!pr) {
@@ -424,7 +448,7 @@ export const STEPS = {
     return claudeStep(task, ctx, {
       role: "review",
       prompt: () => `#${task.number}, base branch origin/main`,
-      appendSystemPrompt: ctx.template("review"),
+      appendSystemPrompt: fill(ctx.template("review"), { ISSUE_FILE: task.files.reviewIssue, PR_FILE: task.files.reviewPr }),
       onLaunch: () => {
         task.reviews += 1;
       },
@@ -465,6 +489,7 @@ export const STEPS = {
     if (checks.state === "pass") return { next: "update" };
     if (checks.names.includes("Review recorded") && !ops.reviewCovers(task.worktree, head, pr.body)) return { next: "publish" };
     if (task.attempts + 1 >= MAX_ATTEMPTS) throw new Hold(`CI failed ${MAX_ATTEMPTS} times on ${short(head)}: ${checks.names.join(", ")}`);
+    guardIssue(task, ctx);
     ops.rerunFailed(task.branch, head);
     task.attempts += 1;
     return { wait: `CI failed (${checks.names.join(", ")}): the failed jobs were re-run (${task.attempts} of ${MAX_ATTEMPTS - 1})` };
@@ -472,11 +497,19 @@ export const STEPS = {
 
   update(task, ctx) {
     const { ops } = ctx;
+    const pr = ops.prView(task.pr);
+    if (pr.state === "MERGED") return { next: "cleanup" };
+    if (pr.state === "CLOSED") throw new Hold(`pull request #${task.pr} was closed without a merge`);
     if (ops.mergeInProgress(task.worktree)) ops.abortMerge(task.worktree);
     ops.fetch(task.worktree);
+    if (task.updating && ops.contains(task.worktree, task.updating)) return { next: "check" };
     if (!ops.behindMain(task.worktree)) return { next: "merge" };
+    guardIssue(task, ctx);
+    task.updating = ops.mainHead(task.worktree);
+    ctx.save();
     const merged = ops.mergeMain(task.worktree);
     if (!merged.ok) {
+      task.updating = null;
       ops.abortMerge(task.worktree);
       throw new Hold(`merging origin/main into ${task.branch} conflicts in ${merged.conflicts.join(", ") || "some files"}: a conflict resolved by hand needs a person and another review`);
     }
@@ -503,6 +536,7 @@ export const STEPS = {
     if (migrations.length && task.migrations !== "compatible" && task.approved?.migrations !== head) {
       throw new Hold(`the change adds or edits ${migrations.join(", ")}, and the last review did not find it compatible with the code running in production (spec 0026 AC-5): a merge deploys it. resume ${task.number} approves the merge of ${short(head)}`, { approve: "migrations", head });
     }
+    guardIssue(task, ctx);
     if (pr.isDraft) ops.ready(task.pr);
     ops.merge(task.pr, head);
     return { next: "cleanup" };
@@ -571,7 +605,7 @@ export async function tick(base) {
   };
   if (isPaused(ctx.stateDir)) return ctx.say("Paused: nothing is done until `resume`.");
   let task = state.task;
-  if (task?.hold) return ctx.say(`#${task.number} is on hold at "${task.step}": ${task.hold.reason}. Once it is settled: resume ${task.number}.`);
+  if (task?.hold) return ctx.say(`#${task.number} is on hold at "${task.step}": ${task.hold.reason}. Once it is settled: resume ${task.number}, or drop ${task.number}.`);
   if (!task) {
     const queue = planQueue(ctx.ops.issues(), ctx.owner());
     const next = queue.find((item) => !item.why);
@@ -586,7 +620,6 @@ export async function tick(base) {
     ctx.journal({ task: task.number, step: task.step, event: "interrupted", detail: "the tick that ran this step stopped before it finished: the step reconciles with git and GitHub and does only what is missing" });
   }
   task.status = "running";
-  task.tick = { pid: ctx.pid, boot: ctx.boot };
   ctx.save();
   let result;
   try {
@@ -617,7 +650,7 @@ export async function tick(base) {
   if (result.next) {
     ctx.journal({ task: task.number, step: task.step, event: "done", next: result.next });
     task.step = result.next;
-    Object.assign(task, { attempts: 0, status: "ready", waiting: null, session: null, lastError: null });
+    Object.assign(task, { attempts: 0, status: "ready", waiting: null, session: null, lastError: null, updating: null });
     ctx.save();
     return ctx.say(`#${task.number}: next step "${result.next}"`);
   }
@@ -641,7 +674,27 @@ export function resume(store, number) {
   return `#${number} continues at "${task.step}" with the next tick${approve ? `; ${short(head)} is approved` : ""}.`;
 }
 
-function exec(cmd, args, { cwd, input, allowFail = false, timeout = 120_000, shell = false, env = {} } = {}) {
+export function drop(ctx, number) {
+  const state = ctx.store.read();
+  const task = state.task;
+  if (task?.number !== number) throw new Error(`#${number} is not the current task${task ? ` (the current task is #${task.number})` : ""}.`);
+  const at = new Date(ctx.now()).toISOString();
+  const session = task.session;
+  if (session?.pid && readOr(session.files.exit) === null && ctx.alive(session.pid, session.boot, "session")) ctx.ops.kill(session.pid);
+  for (const label of ["auto", IN_PROGRESS]) ctx.ops.removeLabel(number, label);
+  try {
+    ctx.ops.comment(number, dropMessage({ number, step: task.step, branch: task.branch, pr: task.pr }));
+  } catch (failure) {
+    ctx.store.journal({ at, task: number, event: "comment-failed", detail: oneLine(failure.message) });
+  }
+  state.history = [...(state.history ?? []), { number, pr: task.pr, step: task.step, at, dropped: true }];
+  state.task = null;
+  ctx.store.write(state);
+  ctx.store.journal({ at, task: number, step: task.step, event: "dropped", branch: task.branch, pr: task.pr });
+  return `#${number} is dropped; its branch ${task.branch}${task.pr ? ` and pull request #${task.pr}` : ""} are left as they are.`;
+}
+
+function exec(cmd, args, { cwd, input, allowFail = false, timeout = 120_000, shell = false, env = {}, inherited = process.env } = {}) {
   const result = spawnSync(cmd, args, {
     cwd,
     input,
@@ -650,7 +703,7 @@ function exec(cmd, args, { cwd, input, allowFail = false, timeout = 120_000, she
     windowsHide: true,
     timeout,
     maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", NO_COLOR: "1", ...env },
+    env: { ...inherited, GIT_TERMINAL_PROMPT: "0", GH_PROMPT_DISABLED: "1", NO_COLOR: "1", ...env },
   });
   const out = { status: result.status ?? 1, stdout: result.stdout ?? "", stderr: result.stderr ?? "" };
   if (!allowFail && out.status !== 0) throw new Error(`${cmd} ${args.slice(0, 3).join(" ")} failed: ${oneLine(out.stderr || out.stdout || result.error?.message, 300)}`);
@@ -695,7 +748,7 @@ export function realOps({ primary, scriptRoot, dryRun, say, platform = process.p
   return {
     repoOwner: () => JSON.parse(gh("repo", "view", "--json", "owner")).owner.login,
     issues: () => JSON.parse(gh("issue", "list", "--state", "open", "--label", "task", "--label", "auto", "--limit", "200", "--json", "number,title,body,createdAt,labels,author,comments") || "[]"),
-    issueThread: (number) => JSON.parse(gh("issue", "view", String(number), "--json", "number,title,body,state,author,comments")),
+    issueThread: (number) => JSON.parse(gh("issue", "view", String(number), "--json", "number,title,body,state,labels,author,comments")),
     prThread: (number) => JSON.parse(gh("pr", "view", String(number), "--json", "comments,reviews")),
     remoteHeads() {
       const names = git(primary, "remote").split(/\r?\n/).filter((name) => name && name !== "origin");
@@ -712,9 +765,11 @@ export function realOps({ primary, scriptRoot, dryRun, say, platform = process.p
     commitsAhead: (cwd) => Number(git(cwd, "rev-list", "--count", "origin/main..HEAD")),
     behindMain: (cwd) => !gitOk(cwd, "merge-base", "--is-ancestor", "origin/main", "HEAD"),
     inMain: (ref) => gitOk(primary, "merge-base", "--is-ancestor", ref, "origin/main"),
+    contains: (cwd, ref) => gitOk(cwd, "merge-base", "--is-ancestor", ref, "HEAD"),
+    mainHead: (cwd) => git(cwd, "rev-parse", "origin/main"),
     mergeInProgress: (cwd) => sha(cwd, "MERGE_HEAD") !== null,
     changedFiles: (cwd) => git(cwd, "diff", "--name-only", "origin/main...HEAD").split(/\r?\n/).filter(Boolean),
-    packageScriptsChanged: (cwd) => packageScripts(cwd, "origin/main") !== packageScripts(cwd, "HEAD"),
+    packageScriptsChanged: (cwd) => packageScripts(cwd, git(cwd, "merge-base", "origin/main", "HEAD")) !== packageScripts(cwd, "HEAD"),
     exists: (dir) => fs.existsSync(dir),
     branchState(branch) {
       const listed = git(primary, "worktree", "list", "--porcelain").split(/\r?\n\r?\n/);
@@ -764,7 +819,7 @@ export function realOps({ primary, scriptRoot, dryRun, say, platform = process.p
     },
     npmCheck: (cwd, log) =>
       act(`run npm run check in ${cwd}`, () => {
-        const result = exec("npm run check", [], { cwd, shell: true, allowFail: true, timeout: 15 * 60_000 });
+        const result = exec("npm run check", [], { cwd, shell: true, allowFail: true, timeout: 15 * 60_000, inherited: withSessionVariables(process.env) });
         fs.mkdirSync(path.dirname(log), { recursive: true });
         fs.writeFileSync(log, `${result.stdout}\n${result.stderr}`);
         return result.status === 0;
@@ -869,7 +924,7 @@ export function installPaths(primary, { systemRoot = "C:\\Windows", node = proce
   };
 }
 
-const USAGE = "Usage: node scripts/orchestrator.mjs tick [--dry-run] | status | pause | resume [<issue number>] | install | uninstall";
+const USAGE = "Usage: node scripts/orchestrator.mjs tick [--dry-run] | status | pause | resume [<issue number>] | drop <issue number> | install | uninstall";
 
 function schedulerInstalled() {
   if (process.platform !== "win32") return null;
@@ -921,6 +976,17 @@ async function main() {
       const message = resume(ctx.store, Number(number));
       ctx.store.journal({ at: new Date().toISOString(), event: "hold-lifted", task: Number(number) });
       return ctx.say(message);
+    }
+    case "drop": {
+      const number = rest.find((arg) => /^\d+$/.test(arg));
+      if (number === undefined) throw new Error(USAGE);
+      const lock = takeLock(ctx.stateDir, { pid: ctx.pid, boot: ctx.boot, now: ctx.now(), alive: (pid, boot) => ctx.alive(pid, boot, "tick") });
+      if (!lock) return ctx.say("A tick is running: try again when it has finished.");
+      try {
+        return ctx.say(drop(ctx, Number(number)));
+      } finally {
+        lock.release();
+      }
     }
     case "install": {
       if (process.platform !== "win32") throw new Error("install registers a Windows Task Scheduler task: Windows only.");

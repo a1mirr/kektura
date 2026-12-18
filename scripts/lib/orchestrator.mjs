@@ -13,6 +13,7 @@ export const oneLine = (text, max = 240) => {
 
 const withoutComments = (text) => String(text ?? "").replace(/<!--[\s\S]*?-->/g, "");
 const login = (actor) => (typeof actor === "string" ? actor : actor?.login) ?? "";
+export const labelNames = (labels) => (labels ?? []).map((label) => (typeof label === "string" ? label : label.name));
 
 export function openQuestions(body) {
   const lines = withoutComments(body).split(/\r?\n/);
@@ -32,7 +33,7 @@ export function planQueue(issues, owner) {
   return [...issues]
     .sort((a, b) => String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) || a.number - b.number)
     .map((issue) => {
-      const labels = (issue.labels ?? []).map((label) => (typeof label === "string" ? label : label.name));
+      const labels = labelNames(issue.labels);
       const questions = openQuestions(issue.body);
       const others = foreignAuthors({ comments: issue.comments }, owner);
       let why = "";
@@ -147,16 +148,7 @@ const NPM_SCRIPTS = ["check", "typecheck", "lint", "test", "types:gen", "types:c
 
 export function allowedTools(role) {
   if (role === "review") {
-    return [
-      ...READ_ONLY,
-      ...GIT_READ,
-      "Bash(git fetch origin)",
-      "Bash(git fetch origin main)",
-      "Bash(gh issue view *)",
-      "Bash(gh pr view *)",
-      "Bash(gh pr diff *)",
-      "Bash(npm run check)",
-    ];
+    return [...READ_ONLY, ...GIT_READ, "Bash(git grep *)", "Bash(git branch --show-current)", "Bash(git fetch origin)", "Bash(git fetch origin main)", "Bash(npm run check)"];
   }
   return [
     ...READ_ONLY,
@@ -174,13 +166,28 @@ export function allowedTools(role) {
     ...NPM_SCRIPTS.map((script) => `Bash(npm run ${script})`),
     "Bash(npm test)",
     "Bash(npm test -- *)",
+    "Bash(npm install)",
+    "Bash(npm install *)",
+    "Bash(npm ci)",
+    "Bash(node scripts/build-data.mjs *)",
     "Bash(npx tsc --noEmit)",
     "Bash(npx eslint *)",
     "Bash(npx vitest run *)",
   ];
 }
 
-export const DENIED_TOOLS = ["Bash(git push*)", "Bash(git -C*)", "Bash(git -c*)", "Bash(git remote*)", "Bash(git config*)", "Bash(gh pr merge*)", "Bash(*--admin*)", "Bash(gh api*)"];
+export const DENIED_TOOLS = [
+  "Bash(git push*)",
+  "Bash(git -C*)",
+  "Bash(git -c*)",
+  "Bash(git remote*)",
+  "Bash(git config*)",
+  "Bash(git grep*-O*)",
+  "Bash(git grep*--open*)",
+  "Bash(gh pr merge*)",
+  "Bash(*--admin*)",
+  "Bash(gh api*)",
+];
 
 /** @param {{ role: string, sessionId: string, resume?: boolean, addDir?: string | null, appendSystemPrompt?: string | null, name?: string | null }} options */
 export function claudeArgs({ role, sessionId, resume, addDir, appendSystemPrompt, name }) {
@@ -213,6 +220,13 @@ const SECRET_VARIABLES = ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SUPABASE_SE
 export function sessionVariables(env) {
   const present = Object.keys(env).filter((key) => /^(TELEGRAM_|SUPABASE_|NEXT_PUBLIC_SUPABASE_)/i.test(key) && /^[A-Za-z_][A-Za-z0-9_]*$/.test(key));
   return { set: { ENABLE_CLAUDEAI_MCP_SERVERS: "false", [SESSION_MARKER]: "1" }, clear: [...new Set([...SECRET_VARIABLES, ...present])].sort() };
+}
+
+export function withSessionVariables(variables) {
+  const { set, clear } = sessionVariables(variables);
+  const result = { ...variables, ...set };
+  for (const key of clear) delete result[key];
+  return result;
 }
 
 export function sessionScript(platform, { cwd, claude, args, prompt, out, err, exit, variables }) {
@@ -364,8 +378,15 @@ export function holdMessage({ number, step, reason, logs }) {
     "",
     `> ${oneLine(reason, 1000)}`,
     "",
-    `Its logs are in \`${logs}\` on the machine that runs it. Once this is settled, \`node scripts/orchestrator.mjs resume ${number}\` continues the task.`,
+    `Its logs are in \`${logs}\` on the machine that runs it. Once this is settled, \`node scripts/orchestrator.mjs resume ${number}\` continues the task; \`drop ${number}\` gives it up.`,
   ].join("\n");
+}
+
+export function dropMessage({ number, step, branch, pr }) {
+  return [
+    `The task orchestrator (spec 0040) dropped #${number} at the step "${step}" on the owner's command and took the labels \`auto\` and \`${IN_PROGRESS}\` off it.`,
+    `The branch \`${branch}\`${pr ? ` and pull request #${pr}` : ""} are left as they are.`,
+  ].join(" ");
 }
 
 const clock = (ms) => (typeof ms === "number" ? new Date(ms).toISOString().replace("T", " ").slice(0, 16) : "?");
@@ -386,7 +407,7 @@ export function statusLines({ state, paused, queue, stateDir, scheduler }) {
       lines.push(`  Session log: ${task.session.files.out} and ${task.session.files.err}`);
     }
     if (task.hold) {
-      lines.push(`  ON HOLD since ${task.hold.at}: ${task.hold.reason} (resume ${task.number} continues it${task.hold.approve ? " and approves this head" : ""})`);
+      lines.push(`  ON HOLD since ${task.hold.at}: ${task.hold.reason} (resume ${task.number} continues it${task.hold.approve ? " and approves this head" : ""}; drop ${task.number} gives it up)`);
       if (task.hold.detail) lines.push(`  Details: ${task.hold.detail}`);
     }
   } else lines.push("Current task: none");
@@ -394,6 +415,8 @@ export function statusLines({ state, paused, queue, stateDir, scheduler }) {
   if (!queue) lines.push("  (not read)");
   else if (!queue.length) lines.push("  empty");
   else for (const item of queue) lines.push(`  #${item.number} ${item.title}: ${task?.number === item.number ? "current" : item.why ? `not started, ${item.why}` : "ready"}`);
-  for (const done of (state.history ?? []).slice(-3)) lines.push(`Finished: #${done.number} through pull request #${done.pr} at ${done.at}`);
+  for (const done of (state.history ?? []).slice(-3)) {
+    lines.push(done.dropped ? `Dropped: #${done.number} at the step "${done.step}" at ${done.at}` : `Finished: #${done.number} through pull request #${done.pr} at ${done.at}`);
+  }
   return lines;
 }

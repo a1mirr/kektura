@@ -81,7 +81,9 @@ describe("spec 0021: pull requests only", () => {
   });
 
   describe("AC-1/AC-3: the guard as git runs it (a process, stdin from git, the URL as the 2nd argument)", () => {
-    const run = (url: string, stdin: string) => spawnSync(process.execPath, [GUARD, "origin", url], { input: stdin, encoding: "utf8" });
+    const outside: NodeJS.ProcessEnv = { ...process.env };
+    delete outside.KEKTURA_ORCHESTRATOR_SESSION;
+    const run = (url: string, stdin: string) => spawnSync(process.execPath, [GUARD, "origin", url], { input: stdin, encoding: "utf8", env: outside });
 
     it("exits 1 with the explanation on stderr for a push to main on GitHub", () => {
       const result = run("git@github.com:a1mirr/kektura.git", line("refs/heads/main", "refs/heads/main"));
