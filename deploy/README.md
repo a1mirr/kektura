@@ -7,8 +7,8 @@ root README and spec 0006: they have nothing to do with this.)
 
 | Part | Where |
 | --- | --- |
-| App | OVH VPS `148.113.46.99`, Ubuntu 26.04, 12 GB RAM plus 4 GB swap, user `a1mirr`, Node 22 (nvm), PM2 process `kektura` on port 3000 |
-| Proxy and HTTPS | Caddy: `deploy/Caddyfile`, installed as `/etc/caddy/conf.d/kektura.caddy`, ports 80 and 443 to `127.0.0.1:3000`. The server's own `/etc/caddy/Caddyfile` only imports `conf.d/*.caddy`: other sites on the server have files of their own there |
+| App | OVH VPS `148.113.46.99`, Ubuntu 26.04, 12 GB RAM plus swap, user `a1mirr`, Node 22 (nvm), PM2 process `kektura` on port 3000 |
+| Proxy and HTTPS | Caddy: `deploy/Caddyfile`, installed as `/etc/caddy/conf.d/kektura.caddy`, port 443 to `127.0.0.1:3000`; port 80 redirects to HTTPS and passes some certificate checks on (The previous server, below). The server's own `/etc/caddy/Caddyfile` only imports `conf.d/*.caddy`: other sites on the server have files of their own there |
 | DNS | Cloudflare, proxy **off** (grey cloud) so Caddy can get its certificate |
 | Database and sign-in | Supabase cloud project (not on the server) |
 | Code on the server | `~/kektura.git` (bare repository, receives pushes) and `~/kektura_app` (checked out and built by the hook) |
@@ -48,8 +48,7 @@ The webhook listens for messages and for taps on the panel's buttons: after a re
    curl -1sLf "https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt" | sudo tee /etc/apt/sources.list.d/caddy-stable.list
    sudo apt-get update && sudo apt-get install -y caddy
    sudo mkdir -p /etc/caddy/conf.d && echo 'import /etc/caddy/conf.d/*.caddy' | sudo tee /etc/caddy/Caddyfile
-   sudo cp Caddyfile /etc/caddy/conf.d/kektura.caddy
-   sudo caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile && sudo systemctl reload caddy
+   caddy validate --config Caddyfile --adapter caddyfile && sudo cp Caddyfile /etc/caddy/conf.d/kektura.caddy && sudo systemctl reload caddy
    ```
 4. The repository: `git init --bare ~/kektura.git`, copy `post-receive` to `~/kektura.git/hooks/post-receive`
    and `chmod +x` it.
@@ -85,7 +84,7 @@ something the app uses takes two merges, the second after the first has deployed
 
 ### One-time setup
 
-**Done on 2026-10-03**: the key is installed on the server (on 2026-12-23 also on the new one, with its host key in `DEPLOY_KNOWN_HOSTS`), the three deploy secrets are set and the baseline
+**Done on 2026-10-03**: the key is installed on the server, the three deploy secrets are set and the baseline
 `0024_friends.sql` is recorded (by a first real run that also deployed and passed the smoke test). Repeat the steps only
 to rotate the key. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `SUPABASE_DB_URL`) exist, the workflow ends with a notice and deploys nothing.
 
@@ -123,7 +122,7 @@ Only for a rollback or when the workflow is broken. The workflow does the same t
    fails: `insert into public.applied_migrations (file_name) values ('0031_x.sql');` (the file name as in
    `supabase/migrations/`).
 2. `git push production main`. Only pushes to `main` deploy; other branches are just stored.
-3. The hook checks out `main`, runs `npm ci`, `npm run build` (with `NODE_OPTIONS=--max-old-space-size=1536`: the default heap of about 480 MB runs out on a server with 1 GB), then `pm2 reload kektura`. It stops at the
+3. The hook checks out `main`, runs `npm ci`, `npm run build` (with `NODE_OPTIONS=--max-old-space-size=1536`: on a server with 1 GB the default heap of about 480 MB runs out; the build fits in this limit on the current server too), then `pm2 reload kektura`. It stops at the
    first failing step, so a failed install or build never reloads the app.
 
 If the hook changed, copy the new `deploy/post-receive` to `~/kektura.git/hooks/` on the server.
@@ -177,6 +176,14 @@ minutes are free, but a scheduled workflow is not guaranteed to start on time, s
   link live in the service.
 - Failed server actions are not seen by this: they only leave a log line (`pm2 logs kektura`, below).
 
+## The previous server
+
+`188.166.117.212` served the site until 2026-12-23. It still runs a copy that gets no deploys and renews its own certificate
+for the domain, which works because `deploy/Caddyfile` passes the Let's Encrypt checks on to it. **Before** that server is
+deleted, remove the `handle /.well-known/acme-challenge/*` block from `deploy/Caddyfile` and install the file on the
+server (First-time setup, step 3; no deploy does it). Otherwise whoever gets the address next can pass those checks and
+obtain a certificate for the domain.
+
 ## When something is wrong
 
 - Logs: `pm2 logs kektura` (stamp and feedback failures are `[stamp-action]`, `[feedback]`,
@@ -197,5 +204,5 @@ minutes are free, but a scheduled workflow is not guaranteed to start on time, s
   `request.url` to `localhost` during the auth callbacks. With `SITE_URL` set (see above) the redirects no
   longer depend on it; it can be removed once that has been tried on the server.
 - The earlier `caddy_setup.sh`, `caddy_fix.sh` and `final_caddy.sh` at the root
-  of the repository did the Caddy install, a temporary HTTP-only configuration and that switch; they are
+  of the repository did the Caddy install and a temporary HTTP-only configuration; they are
   replaced by the steps and the `Caddyfile` here.

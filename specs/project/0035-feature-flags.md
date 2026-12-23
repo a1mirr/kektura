@@ -10,7 +10,7 @@ Owner code: `src/lib/feature-flags.ts`, `src/lib/feature-flags-server.ts`, `supa
 ## Goal
 
 An unfinished or risky feature can be merged and deployed to production while staying invisible, then be switched on
-for the developer, for chosen testers and for everybody, without a deploy (the server is small and a deploy takes
+for the developer, for chosen testers and for everybody, without a deploy (a deploy takes
 minutes). A flag is temporary: once its feature is live for everyone, the flag, its checks and its rows are deleted.
 Which flags exist is declared in code; how each one is switched is stored in the database. The developer can look at and
 switch them from the phone by writing to the Telegram bot that already brings the feedback, or by tapping the buttons of its panel.

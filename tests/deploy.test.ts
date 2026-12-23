@@ -55,6 +55,16 @@ describe("spec 0020: deployment files", () => {
     expect(caddy).toContain("reverse_proxy 127.0.0.1:3000");
   });
 
+  it("AC-4: port 80 redirects to HTTPS and passes only the certificate checks on to the previous server", () => {
+    const caddy = read("deploy/Caddyfile").replace(/\r/g, "");
+    const http = /^http:\/\/kektura-tracker\.com, http:\/\/www\.kektura-tracker\.com \{\n([\s\S]*?)^\}/m.exec(caddy)![1];
+    expect(http).toMatch(/handle \/\.well-known\/acme-challenge\/\* \{\s*reverse_proxy 188\.166\.117\.212:80\s*\}/);
+    expect(http).toMatch(/handle \{\s*redir https:\/\/\{host\}\{uri\} permanent\s*\}/);
+    expect(caddy.match(/188\.166\.117\.212/g)).toHaveLength(1);
+    // The block has to go before that server does: the README says so and why.
+    expect(read("deploy/README.md")).toMatch(/## The previous server[\s\S]*\*\*Before\*\* that server is\s+deleted/);
+  });
+
   it("AC-4: the swap script refuses to run as a normal user and can be run again", () => {
     const setup = read("deploy/server-setup.sh");
     expect(setup).toMatch(/^set -euo pipefail$/m);
