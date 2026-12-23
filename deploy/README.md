@@ -7,8 +7,8 @@ root README and spec 0006: they have nothing to do with this.)
 
 | Part | Where |
 | --- | --- |
-| App | DigitalOcean droplet `188.166.117.212`, Ubuntu 22.04, 1 GB RAM plus 2 GB swap, Node 22 (nvm), PM2 process `kektura` on port 3000 |
-| Proxy and HTTPS | Caddy: `deploy/Caddyfile`, ports 80 and 443 to `127.0.0.1:3000` |
+| App | OVH VPS `148.113.46.99`, Ubuntu 26.04, 12 GB RAM plus swap, user `a1mirr`, Node 22 (nvm), PM2 process `kektura` on port 3000 |
+| Proxy and HTTPS | Caddy: `deploy/Caddyfile`, installed as `/etc/caddy/conf.d/kektura.caddy`, port 443 to `127.0.0.1:3000`; port 80 redirects to HTTPS and passes some certificate checks on (The previous server, below). The server's own `/etc/caddy/Caddyfile` only imports `conf.d/*.caddy`: other sites on the server have files of their own there |
 | DNS | Cloudflare, proxy **off** (grey cloud) so Caddy can get its certificate |
 | Database and sign-in | Supabase cloud project (not on the server) |
 | Code on the server | `~/kektura.git` (bare repository, receives pushes) and `~/kektura_app` (checked out and built by the hook) |
@@ -39,7 +39,7 @@ The webhook listens for messages and for taps on the panel's buttons: after a re
 
 ## First-time setup
 
-1. `sudo bash server-setup.sh`: swap space and log clean-up (the build needs the swap on 1 GB).
+1. `sudo bash server-setup.sh`: swap space and log clean-up (the build needs the swap on a server with 1 GB).
 2. Node and PM2: install nvm and Node 22, then `npm install -g pm2` and `pm2 startup`.
 3. Caddy:
    ```bash
@@ -47,12 +47,13 @@ The webhook listens for messages and for taps on the panel's buttons: after a re
    curl -1sLf "https://dl.cloudsmith.io/public/caddy/stable/gpg.key" | sudo gpg --dearmor --yes -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
    curl -1sLf "https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt" | sudo tee /etc/apt/sources.list.d/caddy-stable.list
    sudo apt-get update && sudo apt-get install -y caddy
-   sudo cp Caddyfile /etc/caddy/Caddyfile && sudo systemctl reload caddy
+   sudo mkdir -p /etc/caddy/conf.d && echo 'import /etc/caddy/conf.d/*.caddy' | sudo tee /etc/caddy/Caddyfile
+   caddy validate --config Caddyfile --adapter caddyfile && sudo cp Caddyfile /etc/caddy/conf.d/kektura.caddy && sudo systemctl reload caddy
    ```
 4. The repository: `git init --bare ~/kektura.git`, copy `post-receive` to `~/kektura.git/hooks/post-receive`
    and `chmod +x` it.
 5. Create `~/kektura_app/.env.local` (above).
-6. On your computer: `git remote add production a1mirr@188.166.117.212:~/kektura.git`.
+6. On your computer: `git remote add production a1mirr@148.113.46.99:~/kektura.git`.
 
 ## Automatic deploys
 
@@ -83,9 +84,9 @@ something the app uses takes two merges, the second after the first has deployed
 
 ### One-time setup
 
-**Done on 2026-10-03**: the key is installed on the droplet, the three deploy secrets are set and the baseline
-`0024_friends.sql` is recorded (by a first real run that also deployed and passed the smoke test). Repeat the steps only
-to rotate the key. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `SUPABASE_DB_URL`) exist, the workflow ends with a notice and deploys nothing.
+The three deploy secrets are set, and the baseline `0024_friends.sql` was recorded on 2026-10-03 (by a first real run on
+the previous server), so step 7 is done for good. On the current server the gate and the key of steps 2 and 3 were installed
+on 2026-12-23. Repeat steps 1 to 6 to rotate the key, and steps 2, 3 and `DEPLOY_KNOWN_HOSTS` of step 5 for another server. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `SUPABASE_DB_URL`) exist, the workflow ends with a notice and deploys nothing.
 
 1. On your computer: `ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f gha-deploy` (two files: the private
    key `gha-deploy` and the public key `gha-deploy.pub`).
@@ -94,17 +95,17 @@ to rotate the key. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `
    its refs.
 3. On the server, add one line to `~/.ssh/authorized_keys` (the public key after the options):
    `restrict,command="/home/a1mirr/bin/deploy-gate" ssh-ed25519 AAAA... github-actions-deploy`
-4. Check from your computer: `GIT_SSH_COMMAND="ssh -i gha-deploy -o IdentitiesOnly=yes" git ls-remote a1mirr@188.166.117.212:~/kektura.git`
-   lists the refs, and `ssh -i gha-deploy -o IdentitiesOnly=yes a1mirr@188.166.117.212` is refused with the gate's message.
+4. Check from your computer: `GIT_SSH_COMMAND="ssh -i gha-deploy -o IdentitiesOnly=yes" git ls-remote a1mirr@148.113.46.99:~/kektura.git`
+   lists the refs, and `ssh -i gha-deploy -o IdentitiesOnly=yes a1mirr@148.113.46.99` is refused with the gate's message.
 5. In GitHub, Settings, Secrets and variables, Actions, add repository secrets: `BACKUP_PUBLIC_KEY` (the backup certificate, see above), `DEPLOY_SSH_KEY` (the whole private
-   key file), `DEPLOY_KNOWN_HOSTS` (the output of `ssh-keyscan -t ed25519 188.166.117.212`; compare its fingerprint
+   key file), `DEPLOY_KNOWN_HOSTS` (the output of `ssh-keyscan -t ed25519 148.113.46.99`; compare its fingerprint
    with `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server) and `SUPABASE_DB_URL` (it exists for the
    backup: the session pooler string of the `postgres` role, which can change the schema). Optional:
    `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (the same bot as the feedback form) for failure messages.
 6. Delete the two deploy key files (`gha-deploy` and `gha-deploy.pub`) from your computer. Keep the backup private key (`backup-private.pem`, spec 0012, Notes): without it no backup can be opened.
 7. **First run**, because the migration script never guesses what production has: check in Supabase that production
-   has every file in `supabase/migrations/` (today the newest is `0024_friends.sql`). Then run Deploy by hand with
-   `dry_run` ticked and `baseline` set to that file name and read the summary; run it again with `dry_run` unticked:
+   has every file in `supabase/migrations/` (the newest file there is the baseline). Then run Deploy by hand with
+   `dry_run` ticked and `baseline` set to its name and read the summary; run it again with `dry_run` unticked:
    that records the files up to the baseline as applied (without running them) and deploys. After that every merge
    works by itself. Without the baseline the first automatic run fails with "no record of applied migrations".
 
@@ -121,9 +122,8 @@ Only for a rollback or when the workflow is broken. The workflow does the same t
    fails: `insert into public.applied_migrations (file_name) values ('0031_x.sql');` (the file name as in
    `supabase/migrations/`).
 2. `git push production main`. Only pushes to `main` deploy; other branches are just stored.
-3. The hook checks out `main`, runs `npm ci`, `npm run build` (with `NODE_OPTIONS=--max-old-space-size=1536`: the default heap of about 480 MB runs out on this 1 GB server), then `pm2 reload kektura`. It stops at the
-   first failing step, so a failed install or build never reloads the app. The build takes minutes on this
-   server.
+3. The hook checks out `main`, runs `npm ci`, `npm run build` (with `NODE_OPTIONS=--max-old-space-size=1536`: on a server with 1 GB the default heap of about 480 MB runs out; the build fits in this limit on the current server too), then `pm2 reload kektura`. It stops at the
+   first failing step, so a failed install or build never reloads the app.
 
 If the hook changed, copy the new `deploy/post-receive` to `~/kektura.git/hooks/` on the server.
 
@@ -176,6 +176,15 @@ minutes are free, but a scheduled workflow is not guaranteed to start on time, s
   link live in the service.
 - Failed server actions are not seen by this: they only leave a log line (`pm2 logs kektura`, below).
 
+## The previous server
+
+`188.166.117.212` served the site until 2026-12-23. It still runs a copy that gets no deploys and renews its own certificate
+for the domain, which works because `deploy/Caddyfile` passes the Let's Encrypt checks on to it. **Before** that server is
+deleted, remove the `handle /.well-known/acme-challenge/*` block from `deploy/Caddyfile` and install the file on the
+server (First-time setup, step 3; no deploy does it). Otherwise whoever gets the address next can pass those checks and
+obtain a certificate for the domain. The same change removes this section, the comment above the block, the mention in the
+table at the top and in spec 0020 AC-4, and the port 80 test in `tests/deploy.test.ts`.
+
 ## When something is wrong
 
 - Logs: `pm2 logs kektura` (stamp and feedback failures are `[stamp-action]`, `[feedback]`,
@@ -192,10 +201,9 @@ minutes are free, but a scheduled workflow is not guaranteed to start on time, s
 
 ## Notes
 
-- `HOSTNAME=188.166.117.212` is set by the hook when it (re)starts PM2. It stops Next.js from rewriting
+- `HOSTNAME=148.113.46.99` is set by the hook when it (re)starts PM2. It stops Next.js from rewriting
   `request.url` to `localhost` during the auth callbacks. With `SITE_URL` set (see above) the redirects no
   longer depend on it; it can be removed once that has been tried on the server.
-- An Xray VPN used to listen on port 443. It was disabled (`sudo systemctl disable --now xray`) so that
-  Caddy can serve HTTPS there. The earlier `caddy_setup.sh`, `caddy_fix.sh` and `final_caddy.sh` at the root
-  of the repository did the Caddy install, a temporary HTTP-only configuration and that switch; they are
+- The earlier `caddy_setup.sh`, `caddy_fix.sh` and `final_caddy.sh` at the root
+  of the repository did the Caddy install, a temporary HTTP-only configuration and the switch back to HTTPS; they are
   replaced by the steps and the `Caddyfile` here.

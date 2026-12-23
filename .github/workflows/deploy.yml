@@ -58,7 +58,7 @@ jobs:
       CONFIGURED: ${{ secrets.DEPLOY_SSH_KEY != '' && secrets.DEPLOY_KNOWN_HOSTS != '' && secrets.SUPABASE_DB_URL != '' }}
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
       BASELINE: ${{ inputs.baseline }}
-      DEPLOY_REMOTE: a1mirr@188.166.117.212:~/kektura.git
+      DEPLOY_REMOTE: a1mirr@148.113.46.99:~/kektura.git
       SITE_URL: https://kektura-tracker.com
     steps:
       - name: Notice when the secrets are missing

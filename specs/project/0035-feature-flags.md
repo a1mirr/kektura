@@ -10,7 +10,7 @@ Owner code: `src/lib/feature-flags.ts`, `src/lib/feature-flags-server.ts`, `supa
 ## Goal
 
 An unfinished or risky feature can be merged and deployed to production while staying invisible, then be switched on
-for the developer, for chosen testers and for everybody, without a deploy (the server is small and a deploy takes
+for the developer, for chosen testers and for everybody, without a deploy (a deploy takes
 minutes). A flag is temporary: once its feature is live for everyone, the flag, its checks and its rows are deleted.
 Which flags exist is declared in code; how each one is switched is stored in the database. The developer can look at and
 switch them from the phone by writing to the Telegram bot that already brings the feedback, or by tapping the buttons of its panel.
@@ -201,5 +201,5 @@ environment settings (those stay environment variables); per-flag analytics; a v
 | AC-26 | `tests/telegram-webhook-script.test.ts` and `tests/telegram-check.test.ts` (the scripts against a fake Telegram API on localhost; the token and the secret are never printed), `tests/test-server-env.test.ts` (the test server has no secret or key) |
 | AC-27 to AC-32 | `src/lib/flag-commands.test.ts` (the panel, every kind of tap, stale and unknown data, the 64 bytes, the log lines), `src/app/api/telegram/route.test.ts` (taps through the route: owner, duplicates, order of database, edit and answer, the limit), `src/lib/telegram-buttons.test.ts` and `src/lib/telegram-callback.test.ts` (the Bot API calls and reading a tap) |
 | AC-28 to AC-30, AC-33 | `tests/flag-admin-database.test.ts` (the two functions, and taps through the real route against the real database) |
-| AC-26 (the real bot) | manual (it needs the real bot and the production site): `npm run telegram:webhook -- set`, then `/flags`, `/flag friends allowlist` and `/flags` again from the phone. Last checked: 2026-10-05, by the owner: `/flags` answered from the real bot; the other commands were not tried. |
+| AC-26 (the real bot) | manual (it needs the real bot and the production site): `npm run telegram:webhook -- set`, then `/flags`, `/flag friends allowlist` and `/flags` again from the phone. Last checked: 2026-10-05, by the owner: `/flags` answered from the real bot; the other commands were not tried. That was on the previous server; on the current one only `-- set` was run (2026-12-23). |
 | AC-27 to AC-30 (the real buttons) | manual (it needs the real bot and its webhook registered for taps): from the phone, `/flags`, tap a flag, tap `allowlist` and then `on` again (and `/confirm`), open the users and tap `Back` twice. Last checked: never recorded. |

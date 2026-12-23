@@ -63,6 +63,6 @@ It is strictly FORBIDDEN to write a comment on the principle "a comment is usefu
 - Node comes from winget: in a fresh shell refresh PATH if `npm` isn't found.
 
 ## Server & Deployment
-Production is a DigitalOcean droplet (`188.166.117.212`, 1 GB RAM + swap) running PM2 behind Caddy at `kektura-tracker.com`, database and sign-in on Supabase cloud. Everything about it (setup, environment variables, deploying, rolling back, logs) is in `deploy/README.md` (spec 0020); `deploy/post-receive` is the git hook (a copy lives on the server).
+Production is an OVH VPS (`148.113.46.99`, 12 GB RAM) running PM2 behind Caddy at `kektura-tracker.com`, database and sign-in on Supabase cloud. Everything about it (setup, environment variables, deploying, rolling back, logs) is in `deploy/README.md` (spec 0020); `deploy/post-receive` is the git hook (a copy lives on the server).
 - Deploy: a merge to `main` deploys by itself (step 7; setup and secrets in `deploy/README.md`, Automatic deploys). The manual way, `git push production main` after applying the migrations (the hook never touches the database), is only for a rollback or when the workflow is broken: never push to `production` unless the user asks.
 - The hook stops at the first failing step. Server-only values (`TELEGRAM_*`, `SITE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) live in `~/kektura_app/.env.local` on the server and apply with `pm2 restart kektura --update-env`; `TEST_LOGIN` must never be set there.

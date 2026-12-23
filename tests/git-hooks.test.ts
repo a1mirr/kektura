@@ -47,7 +47,7 @@ describe("spec 0021: pull requests only", () => {
 
   describe("AC-3: other remotes are not affected", () => {
     it.each([
-      ["the deploy remote", "a1mirr@188.166.117.212:~/kektura.git"],
+      ["the deploy remote", "a1mirr@148.113.46.99:~/kektura.git"],
       ["a local bare repository", "C:/somewhere/kektura.git"],
       ["a look-alike host", "https://notgithub.com/a1mirr/kektura"],
       ["a host that merely starts with github.com", "https://github.com.example.org/a1mirr/kektura"],
@@ -57,14 +57,14 @@ describe("spec 0021: pull requests only", () => {
   });
 
   describe("AC-12: a session started by the task orchestrator pushes nothing, to any remote", () => {
-    it.each(["https://github.com/a1mirr/kektura", "a1mirr@188.166.117.212:~/kektura.git", "C:/somewhere/kektura.git"])("%s", (url) => {
+    it.each(["https://github.com/a1mirr/kektura", "a1mirr@148.113.46.99:~/kektura.git", "C:/somewhere/kektura.git"])("%s", (url) => {
       const result = checkPush(url, line("refs/heads/topic", "refs/heads/topic"), { KEKTURA_ORCHESTRATOR_SESSION: "1" });
       expect(result.ok).toBe(false);
       expect(result.message).toMatch(/task orchestrator/);
     });
 
     it("the guard as git runs it reads the marker from its environment", () => {
-      const result = spawnSync(process.execPath, [GUARD, "production", "a1mirr@188.166.117.212:~/kektura.git"], {
+      const result = spawnSync(process.execPath, [GUARD, "production", "a1mirr@148.113.46.99:~/kektura.git"], {
         input: line("refs/heads/main", "refs/heads/main"),
         encoding: "utf8",
         env: { ...process.env, KEKTURA_ORCHESTRATOR_SESSION: "1" },
@@ -94,7 +94,7 @@ describe("spec 0021: pull requests only", () => {
     it("exits 0 and says nothing for a topic branch, and for main on the deploy remote", () => {
       for (const [url, stdin] of [
         ["https://github.com/a1mirr/kektura", line("refs/heads/topic", "refs/heads/topic")],
-        ["a1mirr@188.166.117.212:~/kektura.git", line("refs/heads/main", "refs/heads/main")],
+        ["a1mirr@148.113.46.99:~/kektura.git", line("refs/heads/main", "refs/heads/main")],
       ]) {
         const result = run(url, stdin);
         expect(result.status, `${url}: ${result.stderr}`).toBe(0);

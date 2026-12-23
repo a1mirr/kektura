@@ -1,5 +1,5 @@
 #!/bin/bash
-# Makes room on the small production server (1 GB RAM): trims old logs and adds 2 GB of swap, which the
+# Makes room on a small server (1 GB RAM): trims old logs and adds 2 GB of swap, which the
 # Next.js build needs to avoid running out of memory. Safe to run again. Run as root: sudo bash server-setup.sh
 set -euo pipefail
 

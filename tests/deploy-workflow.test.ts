@@ -253,7 +253,7 @@ describe("spec 0026: the deploy workflow", () => {
       expect(setup).toContain("| tr -d '\\r' > ~/.ssh/known_hosts");
       expect(setup).toContain("IdentitiesOnly=yes");
       expect(setup).toContain('git remote add production "$DEPLOY_REMOTE"');
-      expect(workflow).toContain("DEPLOY_REMOTE: a1mirr@188.166.117.212:~/kektura.git");
+      expect(workflow).toContain("DEPLOY_REMOTE: a1mirr@148.113.46.99:~/kektura.git");
     });
   });
 

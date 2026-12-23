@@ -32,13 +32,14 @@ deploy a broken build.
 ### Deployment files
 
 - **AC-4**: `deploy/` holds what runs on the production server, nothing else lives at the repository root:
-  `post-receive` (the git hook), `Caddyfile` (the one proxy configuration, HTTPS), `server-setup.sh` (swap
+  `post-receive` (the git hook), `Caddyfile` (the one proxy configuration: HTTPS, with port 80 redirecting there, except for Let's Encrypt
+  checks this server did not ask for, which go to the previous server while it exists), `server-setup.sh` (swap
   space and log clean-up, safe to run again), `ssh-gate.sh` (the forced command of the deploy key, spec 0026 AC-7) and `README.md` (how production is built, the environment
   variables, how to deploy, roll back and read logs).
 - **AC-5**: The deploy hook stops at the first failing step (`set -euo pipefail`), so a failed install or
   build never reloads the running app; it deploys only pushes to `main`. It builds with
-  `NODE_OPTIONS=--max-old-space-size=1536`: the server has 1 GB of RAM and 2 GB of swap, and Node's default heap limit
-  there is too small for the type check of `next build`.
+  `NODE_OPTIONS=--max-old-space-size=1536`: on a server with 1 GB of RAM Node's default heap limit is too small for
+  the type check of `next build`, and the build fits in this limit on a larger one.
 - **AC-6**: The repository root holds no server scripts: there is one Caddy configuration, `deploy/Caddyfile`
   (HTTPS), and what the earlier ad-hoc setup scripts did is in the README.
 
