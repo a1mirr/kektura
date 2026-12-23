@@ -84,9 +84,9 @@ something the app uses takes two merges, the second after the first has deployed
 
 ### One-time setup
 
-**Done on 2026-10-03**: the key is installed on the server, the three deploy secrets are set and the baseline
-`0024_friends.sql` is recorded (by a first real run that also deployed and passed the smoke test). Repeat the steps only
-to rotate the key. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `SUPABASE_DB_URL`) exist, the workflow ends with a notice and deploys nothing.
+The three deploy secrets are set, and the baseline `0024_friends.sql` was recorded on 2026-10-03 (by a first real run on
+the previous server), so step 7 is done for good. On the current server the gate and the key of steps 2 and 3 were installed
+on 2026-12-23. Repeat steps 1 to 6 to rotate the key, and steps 2, 3 and `DEPLOY_KNOWN_HOSTS` of step 5 for another server. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `SUPABASE_DB_URL`) exist, the workflow ends with a notice and deploys nothing.
 
 1. On your computer: `ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f gha-deploy` (two files: the private
    key `gha-deploy` and the public key `gha-deploy.pub`).
@@ -104,8 +104,8 @@ to rotate the key. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `
    `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (the same bot as the feedback form) for failure messages.
 6. Delete the two deploy key files (`gha-deploy` and `gha-deploy.pub`) from your computer. Keep the backup private key (`backup-private.pem`, spec 0012, Notes): without it no backup can be opened.
 7. **First run**, because the migration script never guesses what production has: check in Supabase that production
-   has every file in `supabase/migrations/` (today the newest is `0024_friends.sql`). Then run Deploy by hand with
-   `dry_run` ticked and `baseline` set to that file name and read the summary; run it again with `dry_run` unticked:
+   has every file in `supabase/migrations/` (the newest file there is the baseline). Then run Deploy by hand with
+   `dry_run` ticked and `baseline` set to its name and read the summary; run it again with `dry_run` unticked:
    that records the files up to the baseline as applied (without running them) and deploys. After that every merge
    works by itself. Without the baseline the first automatic run fails with "no record of applied migrations".
 
@@ -182,7 +182,8 @@ minutes are free, but a scheduled workflow is not guaranteed to start on time, s
 for the domain, which works because `deploy/Caddyfile` passes the Let's Encrypt checks on to it. **Before** that server is
 deleted, remove the `handle /.well-known/acme-challenge/*` block from `deploy/Caddyfile` and install the file on the
 server (First-time setup, step 3; no deploy does it). Otherwise whoever gets the address next can pass those checks and
-obtain a certificate for the domain.
+obtain a certificate for the domain. The same change removes this section, the comment above the block, the mention in the
+table at the top and in spec 0020 AC-4, and the port 80 test in `tests/deploy.test.ts`.
 
 ## When something is wrong
 
@@ -204,5 +205,5 @@ obtain a certificate for the domain.
   `request.url` to `localhost` during the auth callbacks. With `SITE_URL` set (see above) the redirects no
   longer depend on it; it can be removed once that has been tried on the server.
 - The earlier `caddy_setup.sh`, `caddy_fix.sh` and `final_caddy.sh` at the root
-  of the repository did the Caddy install and a temporary HTTP-only configuration; they are
+  of the repository did the Caddy install, a temporary HTTP-only configuration and the switch back to HTTPS; they are
   replaced by the steps and the `Caddyfile` here.

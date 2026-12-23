@@ -135,7 +135,7 @@ Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `B
   Nothing rolls back by itself: the summary says how (revert the pull request and merge it, spec 0020's
   README), and what state the database is in.
 - **AC-10**: The secrets (the production database connection, the deploy key, the Telegram bot) are repository
-  secrets used by this workflow only, never printed, and the workflow's permissions are read-only (the repository
+  secrets used by this workflow only (the database connection also by `backup.yml`), never printed, and the workflow's permissions are read-only (the repository
   contents, and the list of CI runs to see whether CI passed on a commit deployed by hand).
 - **AC-11**: The manual procedure stays documented in `deploy/README.md` as the fallback, and `CLAUDE.md` is
   updated: a merge deploys, so "never push to `production` unless asked" becomes "the workflow deploys; a
@@ -164,7 +164,7 @@ seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual
 - Migration file names are the record of what is applied, so a file must never be renamed after it was
   merged.
 - **Setup**: the deploy key is installed on the server behind `deploy/ssh-gate.sh`, and the secrets `DEPLOY_SSH_KEY`,
-  `DEPLOY_KNOWN_HOSTS` and `SUPABASE_DB_URL` are set. The first run started by hand (`dry_run` off, `baseline`
+  `DEPLOY_KNOWN_HOSTS` and `SUPABASE_DB_URL` are set. The first run started by hand (on the previous server, `dry_run` off, `baseline`
   `0024_friends.sql`) recorded the 9 files then in the repository as applied; since then runs started by a merge have
   deployed by themselves (the first: run 37158189942).
 - "What production runs" is where its `main` points. After a push whose build failed on the server that is the
@@ -198,7 +198,7 @@ seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual
 | AC-5 | `tests/review-process.test.ts` (the reviewer's brief, spec 0022 and `CLAUDE.md` ask for it); manual (judgement): the reviewer checks every migration against it. Last checked: every pull request. |
 | AC-7 | `tests/deploy.test.ts` (the hook, spec 0020), `tests/deploy-workflow.test.ts` (pushes only to `production`, never forced; fails unless the hook's `Deployed <sha>` line comes back, and the hook prints exactly that; the gate script allows only that repository: run for real on Linux) |
 | AC-8 | `tests/smoke-test.test.ts` (the checks, including that the page of every language is requested (the languages are the files of `messages/`, equal to the routing's) and that the dummy login answers 404, and the retry, against a local server); the first deploy a merge started by itself (run 37158189942, 2026-10-03) passed the first three checks against production |
-| AC-8 (the dummy login on production) | manual (it needs a real deploy): the "Check that the site answers" step of a deploy after this check was added says the smoke test passed. Last checked: 2026-10-04 (run 37163363692: the smoke test passed on its second attempt, the first got a 502 while the server reloaded). |
+| AC-8 (the dummy login on production) | manual (it needs a real deploy): the "Check that the site answers" step of a deploy after this check was added says the smoke test passed. Last checked: 2026-10-04 (run 37163363692: the smoke test passed on its second attempt, the first got a 502 while the server reloaded; that was the previous server). On the current server the same script, run by hand on 2026-12-23, passed. |
 | AC-9 | `tests/deploy-workflow.test.ts` (failure notification step, job summary), `tests/notify-telegram.test.ts` (the message, no token in the output, against a fake API); manual (it needs a real failing run): break a step on purpose once on a throwaway commit and see the Telegram message. Last checked: never recorded. |
 | AC-11 | `tests/deploy-workflow.test.ts` (`CLAUDE.md` and `deploy/README.md` describe the workflow and the fallback) |
 | AC-12 | `tests/deploy-plan.test.ts` (which paths deploy, older and already deployed commits) |
