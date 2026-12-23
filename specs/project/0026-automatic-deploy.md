@@ -45,7 +45,7 @@ user-data tables, because the schema and the reference data come back from git (
 only when a migration is missing, so a deploy that changes no schema is as fast as before. Restore: spec 0012, Notes.
 
 Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `BACKUP_PUBLIC_KEY` are also used by `backup.yml`): `DEPLOY_SSH_KEY` (private key), `DEPLOY_KNOWN_HOSTS`
-(the droplet's host key line, from `ssh-keyscan`), `SUPABASE_DB_URL` (exists), `BACKUP_PUBLIC_KEY` (the certificate the backup is encrypted to, spec 0012 AC-6),
+(the server's host key line, from `ssh-keyscan`), `SUPABASE_DB_URL` (exists), `BACKUP_PUBLIC_KEY` (the certificate the backup is encrypted to, spec 0012 AC-6),
 `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` (optional).
 
 ## Behaviour
@@ -163,7 +163,7 @@ seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual
   workflow knows reaches the build.
 - Migration file names are the record of what is applied, so a file must never be renamed after it was
   merged.
-- **Setup**: the deploy key is installed on the droplet behind `deploy/ssh-gate.sh`, and the secrets `DEPLOY_SSH_KEY`,
+- **Setup**: the deploy key is installed on the server behind `deploy/ssh-gate.sh`, and the secrets `DEPLOY_SSH_KEY`,
   `DEPLOY_KNOWN_HOSTS` and `SUPABASE_DB_URL` are set. The first run started by hand (`dry_run` off, `baseline`
   `0024_friends.sql`) recorded the 9 files then in the repository as applied; since then runs started by a merge have
   deployed by themselves (the first: run 37158189942).
