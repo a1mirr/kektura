@@ -32,8 +32,8 @@ deploy a broken build.
 ### Deployment files
 
 - **AC-4**: `deploy/` holds what runs on the production server, nothing else lives at the repository root:
-  `post-receive` (the git hook), `Caddyfile` (the one proxy configuration: HTTPS, with port 80 redirecting there, except for Let's Encrypt
-  checks this server did not ask for, which go to the previous server while it exists), `server-setup.sh` (swap
+  `post-receive` (the git hook), `Caddyfile` (the one proxy configuration: HTTPS, with port 80 redirecting there; it passes requests
+  to the app on this server and to nothing else), `server-setup.sh` (swap
   space and log clean-up, safe to run again), `ssh-gate.sh` (the forced command of the deploy key, spec 0026 AC-7) and `README.md` (how production is built, the environment
   variables, how to deploy, roll back and read logs).
 - **AC-5**: The deploy hook stops at the first failing step (`set -euo pipefail`), so a failed install or
@@ -69,4 +69,5 @@ be tried on the server first.
 | AC-1, AC-2 | `src/lib/origin.test.ts` |
 | AC-3 | `e2e/auth.spec.ts` (sign-out and dummy login redirect to the right place; the callback's failure path on the address the user is on, with a forwarded host); the callback's success path needs a real Google sign-in: manual (a real OAuth round trip). Last checked: never recorded. |
 | AC-4, AC-5, AC-6 | `tests/deploy.test.ts` (files in place and no server script at the repository root, the hook fails fast and deploys only main, HTTPS proxy config, the README's contents; `bash -n` on both scripts) |
+| AC-4 (port 80 redirects to HTTPS) | manual (it needs the real Caddy, which redirects by itself): `curl -sI http://kektura-tracker.com/` and the same for `www.` answer 308 with an `https://` location. Last checked: 2026-12-24 (both did). |
 | AC-5 (the hook's branch filter) | manual (it needs a bare repository and the server's tools): a dry run of the hook's branch filter: main deploys, another branch and a tag don't. Last checked: never recorded. |

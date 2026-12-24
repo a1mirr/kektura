@@ -6,15 +6,3 @@
 kektura-tracker.com, www.kektura-tracker.com {
 	reverse_proxy 127.0.0.1:3000
 }
-
-# The previous server still renews a certificate of its own for these names, so a Let's Encrypt check that this server
-# did not ask for is passed on to it. Remove that part BEFORE the previous server is deleted: whoever gets its address
-# next could obtain a certificate for this domain (deploy/README.md, The previous server).
-http://kektura-tracker.com, http://www.kektura-tracker.com {
-	handle /.well-known/acme-challenge/* {
-		reverse_proxy 188.166.117.212:80
-	}
-	handle {
-		redir https://{host}{uri} permanent
-	}
-}

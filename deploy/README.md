@@ -8,7 +8,7 @@ root README and spec 0006: they have nothing to do with this.)
 | Part | Where |
 | --- | --- |
 | App | OVH VPS `148.113.46.99`, Ubuntu 26.04, 12 GB RAM plus swap, user `a1mirr`, Node 22 (nvm), PM2 process `kektura` on port 3000 |
-| Proxy and HTTPS | Caddy: `deploy/Caddyfile`, installed as `/etc/caddy/conf.d/kektura.caddy`, port 443 to `127.0.0.1:3000`; port 80 redirects to HTTPS and passes some certificate checks on (The previous server, below). The server's own `/etc/caddy/Caddyfile` only imports `conf.d/*.caddy`: other sites on the server have files of their own there |
+| Proxy and HTTPS | Caddy: `deploy/Caddyfile`, installed as `/etc/caddy/conf.d/kektura.caddy`, port 443 to `127.0.0.1:3000`; port 80 redirects to HTTPS (Caddy does that by itself). The server's own `/etc/caddy/Caddyfile` only imports `conf.d/*.caddy`: other sites on the server have files of their own there |
 | DNS | Cloudflare, proxy **off** (grey cloud) so Caddy can get its certificate |
 | Database and sign-in | Supabase cloud project (not on the server) |
 | Code on the server | `~/kektura.git` (bare repository, receives pushes) and `~/kektura_app` (checked out and built by the hook) |
@@ -85,7 +85,7 @@ something the app uses takes two merges, the second after the first has deployed
 ### One-time setup
 
 The three deploy secrets are set, and the baseline `0024_friends.sql` was recorded on 2026-10-03 (by a first real run on
-the previous server), so step 7 is done for good. On the current server the gate and the key of steps 2 and 3 were installed
+the server used until 2026-12-23), so step 7 is done for good. On the current server the gate and the key of steps 2 and 3 were installed
 on 2026-12-23. Repeat steps 1 to 6 to rotate the key, and steps 2, 3 and `DEPLOY_KNOWN_HOSTS` of step 5 for another server. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `SUPABASE_DB_URL`) exist, the workflow ends with a notice and deploys nothing.
 
 1. On your computer: `ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f gha-deploy` (two files: the private
@@ -175,15 +175,6 @@ minutes are free, but a scheduled workflow is not guaranteed to start on time, s
 - **Secrets**: none go into the repository, the workflows or the server: the account, its API keys and the Telegram
   link live in the service.
 - Failed server actions are not seen by this: they only leave a log line (`pm2 logs kektura`, below).
-
-## The previous server
-
-`188.166.117.212` served the site until 2026-12-23. It still runs a copy that gets no deploys and renews its own certificate
-for the domain, which works because `deploy/Caddyfile` passes the Let's Encrypt checks on to it. **Before** that server is
-deleted, remove the `handle /.well-known/acme-challenge/*` block from `deploy/Caddyfile` and install the file on the
-server (First-time setup, step 3; no deploy does it). Otherwise whoever gets the address next can pass those checks and
-obtain a certificate for the domain. The same change removes this section, the comment above the block, the mention in the
-table at the top and in spec 0020 AC-4, and the port 80 test in `tests/deploy.test.ts`.
 
 ## When something is wrong
 
