@@ -85,7 +85,7 @@ something the app uses takes two merges, the second after the first has deployed
 ### One-time setup
 
 The three deploy secrets are set, and the baseline `0024_friends.sql` was recorded on 2026-10-03 (by a first real run on
-the previous server), so step 7 is done for good. On the current server the gate and the key of steps 2 and 3 were installed
+the server used until 2026-12-23), so step 7 is done for good. On the current server the gate and the key of steps 2 and 3 were installed
 on 2026-12-23. Repeat steps 1 to 6 to rotate the key, and steps 2, 3 and `DEPLOY_KNOWN_HOSTS` of step 5 for another server. Until the three deploy secrets of step 5 (`DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, `SUPABASE_DB_URL`) exist, the workflow ends with a notice and deploys nothing.
 
 1. On your computer: `ssh-keygen -t ed25519 -N "" -C github-actions-deploy -f gha-deploy` (two files: the private
