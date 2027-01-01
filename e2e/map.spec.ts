@@ -399,6 +399,14 @@ test.describe("spec 0003: the report link of a stamp's popup", () => {
     await openDashboardWithMap(page);
     await expandAllStages(page);
     await openStampPopup(page, "OKTPH_84_B", "Mark as walked");
+    const mapsLink = page.locator(".maplibregl-popup").getByRole("link", { name: "Open in Google Maps" });
+    await expect(mapsLink).toBeVisible();
+    await expect(mapsLink).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=\d+\.\d+,\d+\.\d+$/);
+    await expect(mapsLink).toHaveAttribute("target", "_blank");
+    await expect(mapsLink).toHaveAttribute("rel", /noopener/);
+    const mapsBox = (await mapsLink.boundingBox())!;
+    expect(mapsBox.width).toBeGreaterThanOrEqual(44);
+    expect(mapsBox.height).toBeGreaterThanOrEqual(44);
     const link = page.locator(".maplibregl-popup").getByRole("link", { name: "Report a wrong location" });
     await expect(link).toBeVisible();
     await expect(link).toHaveAttribute("href", "/en/feedback?stamp=OKTPH_84_B");

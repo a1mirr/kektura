@@ -135,6 +135,8 @@ describe("spec 0003: the note and the report link of a stamp's popup", () => {
   it("AC-29: extra links come after the buttons and before the report link, open in a new tab, and are at least 44 x 44 px", () => {
     const mapsLink = { label: "Open in Google Maps", href: "https://www.google.com/maps/search/?api=1&query=47,19", dataAttr: "mapsLink" as const };
     const box = buildMenu("Name", null, [{ label: "Go", run: () => {} }], { links: [mapsLink], link });
+    const order = [...box.children].map((c) => c.tagName + (c.getAttribute("role") ?? ""));
+    expect(order).toEqual(["STRONG", "BUTTON", "A", "A", "DIValert"]);
     const links = [...box.querySelectorAll<HTMLAnchorElement>("a")];
     expect(links.map((a) => a.textContent)).toEqual(["Open in Google Maps", "Report a wrong location"]);
     const a = box.querySelector<HTMLAnchorElement>("a[data-maps-link]")!;

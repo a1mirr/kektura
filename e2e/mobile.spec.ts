@@ -91,6 +91,9 @@ test.describe("spec 0006: the pages at a phone's width", { tag: "@mobile" }, () 
     await page.waitForLoadState("networkidle");
     await expandAllStages(page);
     await openStampPopup(page, "OKTPH_84_B", "Mark as walked");
+    const mapsLink = page.locator(".maplibregl-popup").getByRole("link", { name: "Open in Google Maps" });
+    await expectTappable(page, mapsLink, "the Google Maps link", 44);
+    await expect(mapsLink).toHaveAttribute("href", /^https:\/\/www\.google\.com\/maps\/search\/\?api=1&query=\d+\.\d+,\d+\.\d+$/);
     const link = page.locator(".maplibregl-popup").getByRole("link", { name: "Report a wrong location" });
     await expectTappable(page, link, "the report link", 44);
     await expect(link).toHaveAttribute("href", "/en/feedback?stamp=OKTPH_84_B");

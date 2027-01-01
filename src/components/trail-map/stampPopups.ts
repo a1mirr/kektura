@@ -59,18 +59,18 @@ export function attachStampPopups(
         });
     };
 
-    const coordinates = f.geometry.coordinates as [number, number];
-    const [lng, lat] = coordinates;
-    const mapsHref = googleMapsHref(lat, lng);
+    const [fallbackLng, fallbackLat] = f.geometry.coordinates as [number, number];
     const actions: MenuAction[] = [];
     let subtitle: string | null = null;
-    const extras: MenuExtras = {
-      links: mapsHref ? [{ label: t("openInGoogleMaps"), href: mapsHref, dataAttr: "mapsLink" }] : [],
-    };
+    const extras: MenuExtras = {};
+    let lat = fallbackLat;
+    let lng = fallbackLng;
     if (kind === "place") {
       const point = latest.current.points.find((p) => p.placeKey === key);
       const stamped = point?.stamped ?? false;
       if (point) {
+        lat = point.lat;
+        lng = point.lng;
         subtitle = [t("kmFromStart", { km: point.km.toFixed(1) }), point.note].filter(Boolean).join(" · ");
         extras.note = point.movedNote;
         if (point.code) extras.link = { label: t("reportLocation"), href: c.reportHref(point.code) };
@@ -99,13 +99,20 @@ export function attachStampPopups(
         },
       );
     } else {
-      const stamped = latest.current.extras.find((x) => String(x.id) === key)?.stamped ?? false;
+      const extra = latest.current.extras.find((x) => String(x.id) === key);
+      const stamped = extra?.stamped ?? false;
+      if (extra) {
+        lat = extra.lat;
+        lng = extra.lng;
+      }
       actions.push({
         label: stamped ? t("unmarkStamped") : t("markStamped"),
         run: (button, showError) =>
           done(button, showError, setExtraStamped(Number(key), !stamped, stamped ? undefined : newStampDate())),
       });
     }
+    const mapsHref = googleMapsHref(lat, lng);
+    if (mapsHref) extras.links = [{ label: t("openInGoogleMaps"), href: mapsHref, dataAttr: "mapsLink" }];
     actions.push({
       label: t("showInList"),
       run: () => {

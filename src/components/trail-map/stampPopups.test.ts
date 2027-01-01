@@ -40,8 +40,8 @@ function setup(
   attachStampPopups(map as never, { Popup } as never, latest as never, ctx as never);
   const feature =
     kind === "place"
-      ? { geometry: { type: "Point", coordinates: [19, 47] }, properties: { kind: "place", key: "P1", name: "Vércverés" } }
-      : { geometry: { type: "Point", coordinates: [18.5, 47.5] }, properties: { kind: "extra", key: "7", name: "Extra" } };
+      ? { geometry: { type: "Point", coordinates: [19.01, 47.01] }, properties: { kind: "place", key: "P1", name: "Vércverés" } }
+      : { geometry: { type: "Point", coordinates: [18.51, 47.51] }, properties: { kind: "extra", key: "7", name: "Extra" } };
   click({ features: [feature] });
   return content as HTMLElement | null;
 }
