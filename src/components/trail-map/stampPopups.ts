@@ -60,17 +60,17 @@ export function attachStampPopups(
     };
 
     const [fallbackLng, fallbackLat] = f.geometry.coordinates as [number, number];
+    const propLat = typeof f.properties?.lat === "number" ? f.properties.lat : Number.NaN;
+    const propLng = typeof f.properties?.lng === "number" ? f.properties.lng : Number.NaN;
+    const lat = Number.isFinite(propLat) ? propLat : fallbackLat;
+    const lng = Number.isFinite(propLng) ? propLng : fallbackLng;
     const actions: MenuAction[] = [];
     let subtitle: string | null = null;
     const extras: MenuExtras = {};
-    let lat = fallbackLat;
-    let lng = fallbackLng;
     if (kind === "place") {
       const point = latest.current.points.find((p) => p.placeKey === key);
       const stamped = point?.stamped ?? false;
       if (point) {
-        lat = point.lat;
-        lng = point.lng;
         subtitle = [t("kmFromStart", { km: point.km.toFixed(1) }), point.note].filter(Boolean).join(" · ");
         extras.note = point.movedNote;
         if (point.code) extras.link = { label: t("reportLocation"), href: c.reportHref(point.code) };
@@ -99,12 +99,7 @@ export function attachStampPopups(
         },
       );
     } else {
-      const extra = latest.current.extras.find((x) => String(x.id) === key);
-      const stamped = extra?.stamped ?? false;
-      if (extra) {
-        lat = extra.lat;
-        lng = extra.lng;
-      }
+      const stamped = latest.current.extras.find((x) => String(x.id) === key)?.stamped ?? false;
       actions.push({
         label: stamped ? t("unmarkStamped") : t("markStamped"),
         run: (button, showError) =>

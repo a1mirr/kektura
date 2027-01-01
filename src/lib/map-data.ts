@@ -61,7 +61,7 @@ const pointFeatures = (
   type: "FeatureCollection",
   features: items.map((p): Feature<Point> => ({
     type: "Feature",
-    properties: { name: p.name, stamped: p.stamped, kind: p.kind, key: p.key, moved: p.moved === true },
+    properties: { name: p.name, stamped: p.stamped, kind: p.kind, key: p.key, lat: p.lat, lng: p.lng, moved: p.moved === true },
     geometry: { type: "Point", coordinates: [p.lng, p.lat] },
   })),
 });

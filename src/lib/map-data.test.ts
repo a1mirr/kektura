@@ -24,6 +24,8 @@ describe("spec 0003: GeoJSON built for the map", () => {
           stamped: true,
           kind: "place",
           key: "OKTPH_02",
+          lat: 47.4,
+          lng: 16.5,
           moved: false,
         },
         geometry: { type: "Point", coordinates: [16.5, 47.4] },
@@ -38,6 +40,8 @@ describe("spec 0003: GeoJSON built for the map", () => {
       stamped: false,
       kind: "extra",
       key: "7",
+      lat: 1,
+      lng: 2,
       moved: false,
     });
     expect(f.geometry.coordinates).toEqual([2, 1]);

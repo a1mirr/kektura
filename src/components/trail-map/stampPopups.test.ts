@@ -8,6 +8,7 @@ import { attachStampPopups } from "./stampPopups";
 function setup(
   point: { note?: string; movedNote?: string; code?: string | null },
   kind: "place" | "extra" = "place",
+  featureCoords?: { lat: number; lng: number },
 ) {
   let click: (e: unknown) => void = () => {};
   let content: HTMLElement | null = null;
@@ -26,7 +27,10 @@ function setup(
   };
   const latest = {
     current: {
-      points: [{ placeKey: "P1", name: "Vércverés", lat: 47, lng: 19, km: 12.34, stamped: false, code: "OKTPH_103", ...point }],
+      points: [
+        { placeKey: "P1", name: "Vércverés", lat: 47, lng: 19, km: 12.34, stamped: false, code: "OKTPH_103", ...point },
+        { placeKey: "P1", name: "Vércverés", lat: 47.25, lng: 19.25, km: 12.34, stamped: false, code: "OKTPH_103_2" },
+      ],
       extras: [{ id: 7, name: "Extra", lat: 47.5, lng: 18.5, stamped: false }],
       doneRanges: [],
     },
@@ -38,10 +42,11 @@ function setup(
     },
   };
   attachStampPopups(map as never, { Popup } as never, latest as never, ctx as never);
+  const coords = featureCoords ?? (kind === "place" ? { lat: 47, lng: 19 } : { lat: 47.5, lng: 18.5 });
   const feature =
     kind === "place"
-      ? { geometry: { type: "Point", coordinates: [19.01, 47.01] }, properties: { kind: "place", key: "P1", name: "Vércverés" } }
-      : { geometry: { type: "Point", coordinates: [18.51, 47.51] }, properties: { kind: "extra", key: "7", name: "Extra" } };
+      ? { geometry: { type: "Point", coordinates: [coords.lng + 0.01, coords.lat + 0.01] }, properties: { kind: "place", key: "P1", name: "Vércverés", lat: coords.lat, lng: coords.lng } }
+      : { geometry: { type: "Point", coordinates: [coords.lng + 0.01, coords.lat + 0.01] }, properties: { kind: "extra", key: "7", name: "Extra", lat: coords.lat, lng: coords.lng } };
   click({ features: [feature] });
   return content as HTMLElement | null;
 }
@@ -80,11 +85,16 @@ describe("spec 0003: the popup of a stamp on the map", () => {
     expect(setup({ code: null })!.querySelector("a[data-report-link]")).toBeNull();
   });
 
-  it("AC-29: every official and extra stamp's popup has an Open in Google Maps link for its coordinates before the report link", () => {
+  it("AC-29: every official and extra stamp's popup has an Open in Google Maps link for its exact coordinates before the report link", () => {
     const placePopup = setup({})!;
     const placeLinks = [...placePopup.querySelectorAll<HTMLAnchorElement>("a")];
     expect(placeLinks.map((a) => a.textContent)).toEqual(["openInGoogleMaps", "reportLocation"]);
     expect(placeLinks[0].getAttribute("href")).toBe("https://www.google.com/maps/search/?api=1&query=47,19");
+
+    const variantPopup = setup({}, "place", { lat: 47.25, lng: 19.25 })!;
+    expect(variantPopup.querySelector<HTMLAnchorElement>("a[data-maps-link]")!.getAttribute("href")).toBe(
+      "https://www.google.com/maps/search/?api=1&query=47.25,19.25",
+    );
 
     const extraPopup = setup({}, "extra")!;
     const extraMaps = extraPopup.querySelector<HTMLAnchorElement>("a[data-maps-link]")!;

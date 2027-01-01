@@ -394,8 +394,8 @@ test.describe("spec 0003: the trail map", () => {
   });
 });
 
-test.describe("spec 0003: the report link of a stamp's popup", () => {
-  test("AC-27: the popup of a stamp has the link, in a new tab, at least 44 x 44 px, with only the stamp's code in the address", async ({ page }) => {
+test.describe("spec 0003: the links of a stamp's popup", () => {
+  test("AC-27, AC-29: the popup of a stamp has the Google Maps and report links, in a new tab, at least 44 x 44 px", async ({ page }) => {
     await openDashboardWithMap(page);
     await expandAllStages(page);
     await openStampPopup(page, "OKTPH_84_B", "Mark as walked");
