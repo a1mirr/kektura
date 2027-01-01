@@ -7,6 +7,26 @@ export type ChangelogEntry = { date: string; title: Localized; changes: Change[]
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2027-01-01",
+    title: {
+      en: "Open any stamp in Google Maps",
+      ru: "Открытие любой печати в Google Картах",
+      hu: "Bármelyik bélyegző megnyitása Google Térképen",
+      de: "Jeden Stempel in Google Maps öffnen",
+    },
+    changes: [
+      {
+        kind: "new",
+        text: {
+          en: "Every official and extra stamp's popup on the map now has an \"Open in Google Maps\" link that opens the stamp's coordinates in Google Maps in a new tab.",
+          ru: "Во всплывающем меню каждой основной и дополнительной печати на карте появилась ссылка «Открыть в Google Картах», которая открывает координаты этой точки в Google Картах в новой вкладке.",
+          hu: "A térképen minden hivatalos és extra bélyegző felugró menüjében megjelent a „Megnyitás Google Térképen” link, amely új lapon nyitja meg a pont koordinátáit a Google Térképen.",
+          de: "Das Popup jedes offiziellen und zusätzlichen Stempels auf der Karte enthält jetzt den Link „In Google Maps öffnen“, der die Koordinaten der Stelle in einem neuen Tab in Google Maps öffnet.",
+        },
+      },
+    ],
+  },
+  {
     date: "2026-10-10",
     title: {
       en: "Set one date for many stamps, also for places you have not stamped yet",

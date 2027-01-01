@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import type { Map as MapLibreMap, Popup } from "maplibre-gl";
 import { setExtraStamped, setPlacesStamped } from "@/app/[locale]/dashboard/actions";
 import type { ActionResult } from "@/lib/action-result";
-import { buildMenu, type MenuAction, type MenuExtras } from "@/lib/map-popups";
+import { buildMenu, googleMapsHref, type MenuAction, type MenuExtras } from "@/lib/map-popups";
 import { newStampDate } from "@/lib/stamp-date";
 import type { MapContext, MapInputs, MapLibre } from "./types";
 
@@ -59,6 +59,11 @@ export function attachStampPopups(
         });
     };
 
+    const [fallbackLng, fallbackLat] = f.geometry.coordinates as [number, number];
+    const propLat = typeof f.properties?.lat === "number" ? f.properties.lat : Number.NaN;
+    const propLng = typeof f.properties?.lng === "number" ? f.properties.lng : Number.NaN;
+    const lat = Number.isFinite(propLat) ? propLat : fallbackLat;
+    const lng = Number.isFinite(propLng) ? propLng : fallbackLng;
     const actions: MenuAction[] = [];
     let subtitle: string | null = null;
     const extras: MenuExtras = {};
@@ -101,6 +106,8 @@ export function attachStampPopups(
           done(button, showError, setExtraStamped(Number(key), !stamped, stamped ? undefined : newStampDate())),
       });
     }
+    const mapsHref = googleMapsHref(lat, lng);
+    if (mapsHref) extras.links = [{ label: t("openInGoogleMaps"), href: mapsHref, dataAttr: "mapsLink" }];
     actions.push({
       label: t("showInList"),
       run: () => {

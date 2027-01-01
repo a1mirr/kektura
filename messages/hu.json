@@ -62,6 +62,7 @@
     "markStamped": "Megjelölés teljesítettként",
     "unmarkStamped": "Jelölés törlése",
     "showInList": "Mutasd a listában",
+    "openInGoogleMaps": "Megnyitás Google Térképen",
     "kmFromStart": "{km} km az Írott-kőtől",
     "routeKm": "Távolság: {km} km",
     "routeUp": "emelkedés {m} m",
