@@ -55,18 +55,23 @@ describe("spec 0020: deployment files", () => {
     expect(caddy).toContain("reverse_proxy 127.0.0.1:3000");
   });
 
-  it("AC-4: the proxy passes requests to the app on this server and to nothing else", () => {
+  it("AC-4: the proxy passes requests to the app on this server and to nothing else, with zstd/gzip compression", () => {
     const caddy = read("deploy/Caddyfile").replace(/^\s*#.*$/gm, "");
-    expect(caddy.match(/reverse_proxy .*/g)?.map((line) => line.trim())).toEqual(["reverse_proxy 127.0.0.1:3000"]);
+    expect(caddy.match(/reverse_proxy \S+/g)?.map((line) => line.trim())).toEqual(["reverse_proxy 127.0.0.1:3000"]);
+    expect(caddy).toContain("encode zstd gzip");
+    expect(caddy).toContain("header_up -Accept-Encoding");
     // No block of its own for port 80: Caddy then redirects it to HTTPS by itself.
     expect(caddy).not.toMatch(/http:\/\/|:80\b/);
   });
 
-  it("AC-4: the swap script refuses to run as a normal user and can be run again", () => {
+  it("AC-4: the setup script refuses to run as a normal user, configures swap and TCP BBR, and can be run again", () => {
     const setup = read("deploy/server-setup.sh");
     expect(setup).toMatch(/^set -euo pipefail$/m);
     expect(setup).toContain('id -u');
     expect(setup).toContain('grep -q "swapfile" /etc/fstab');
+    expect(setup).toContain("net.ipv4.tcp_congestion_control = bbr");
+    expect(setup).toContain("net.core.default_qdisc = fq");
+    expect(setup).toContain("net.ipv4.tcp_mtu_probing = 1");
   });
 
   it("the README documents the environment variables and the migrations-before-deploy rule", () => {
