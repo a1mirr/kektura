@@ -1,13 +1,13 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { createClient } from "@/lib/supabase/client";
 
 export default function SignInButton({ next = "/dashboard" }: { next?: string }) {
   const t = useTranslations("home");
   const locale = useLocale();
 
   async function signIn() {
+    const { createClient } = await import("@/lib/supabase/client");
     await createClient().auth.signInWithOAuth({
       provider: "google",
       options: {

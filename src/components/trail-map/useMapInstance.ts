@@ -1,4 +1,5 @@
 import { useEffect, type RefObject } from "react";
+import * as maplibregl from "maplibre-gl";
 import type { Restaurant } from "@/lib/map-data";
 import type { Route } from "@/lib/route-geometry";
 import { addTrailLayers } from "./addTrailLayers";
@@ -27,38 +28,41 @@ export function useMapInstance({
   refreshRoute: () => void;
 }) {
   useEffect(() => {
-    if (!container.current) return;
+    const element = container.current;
+    if (!element) return;
     const h = mapRef.current;
     let cancelled = false;
     let stopListeningForFocus: (() => void) | undefined;
 
-    (async () => {
-      const [maplibregl, overview] = await Promise.all([
-        import("maplibre-gl"),
-        fetch("/data/okt-route.json").then((r) => r.json() as Promise<Route>),
-      ]);
-      const element = container.current;
-      if (cancelled || !element) return;
+    const m = createTrailMap(maplibregl, element, ctx.current.t("mapAttribution"));
+    h.map = m;
 
-      const m = createTrailMap(maplibregl, element, overview, ctx.current.t("mapAttribution"));
-      const route: RouteState = {
-        overview,
-        detail: null,
-        showingDetail: false,
-      };
-      h.map = m;
-      h.route = route;
+    const styleReady = m.isStyleLoaded()
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          m.once("style.load", () => resolve());
+        });
+    const overviewPromise = fetch("/data/okt-route.json").then((r) => r.json() as Promise<Route>);
 
-      m.on("load", () => {
+    Promise.all([styleReady, overviewPromise])
+      .then(([, overview]) => {
         if (cancelled) return;
+        const route: RouteState = {
+          overview,
+          detail: null,
+          showingDetail: false,
+        };
+        h.route = route;
         addTrailLayers(m, overview, latest.current, toggles.current, restaurants.current);
         h.ready = true;
         watchDetailRoute(m, route, () => cancelled, refreshRoute);
         attachStampPopups(m, maplibregl, latest, ctx);
         attachRestaurantPopups(m, maplibregl, ctx);
         stopListeningForFocus = listenForFocus(m, maplibregl, element, ctx);
+      })
+      .catch(() => {
+        // leave the base map visible if the route file could not be loaded
       });
-    })();
 
     return () => {
       cancelled = true;

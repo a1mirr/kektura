@@ -8,6 +8,7 @@ import detail from "../public/data/okt-route-detail.json";
 import stagesJson from "../scripts/data/okt-stages.json";
 import { readStampMoves, stampMovesSql } from "../scripts/lib/stamp-moves.mjs";
 import type { Hop } from "@/lib/route-stats";
+import { TRAIL_BOUNDS } from "@/components/trail-map/createMap";
 import { TRAIL_FACTS } from "@/lib/trail-facts";
 
 const hops = hopsJson as Hop[];
@@ -100,6 +101,16 @@ describe("spec 0004: route geometry (okt-route*.json)", () => {
     expect(rowKm).toHaveLength(seedRows.length);
     const lastKm = Math.max(...rowKm);
     expect(end(overview)).toBeGreaterThanOrEqual(lastKm - 0.1);
+  });
+
+  it("AC-7: TRAIL_BOUNDS matches the overview route bounding box", () => {
+    const pts = overview.points as number[][];
+    const lngs = pts.map((p) => p[0]);
+    const lats = pts.map((p) => p[1]);
+    expect(TRAIL_BOUNDS).toEqual([
+      [Math.min(...lngs), Math.min(...lats)],
+      [Math.max(...lngs), Math.max(...lats)],
+    ]);
   });
 });
 

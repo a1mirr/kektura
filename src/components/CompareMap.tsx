@@ -3,6 +3,7 @@
 import "maplibre-gl/dist/maplibre-gl.css";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
+import * as maplibregl from "maplibre-gl";
 import type { GeoJSONSource, Map as MapLibreMap, Popup } from "maplibre-gl";
 import type { ComparisonRanges } from "@/lib/compare";
 import { revealInList } from "@/lib/map-reveal";
@@ -36,26 +37,29 @@ export default function CompareMap({ points, ranges }: { points: ComparePoint[];
   const translate = useLatest(t);
 
   useEffect(() => {
-    if (!container.current) return;
+    const element = container.current;
+    if (!element) return;
     const h = handle.current;
     let cancelled = false;
-    (async () => {
-      const [maplibregl, overview] = await Promise.all([
-        import("maplibre-gl"),
-        fetch("/data/okt-route.json").then((r) => r.json() as Promise<Route>),
-      ]);
-      const element = container.current;
-      if (cancelled || !element) return;
-      const m: MapLibreMap = createTrailMap(maplibregl, element, overview, attribution.current);
-      h.map = m;
-      h.route = { overview, detail: null, showingDetail: false };
-      m.on("load", () => {
+    const m: MapLibreMap = createTrailMap(maplibregl, element, attribution.current);
+    h.map = m;
+
+    const styleReady = m.isStyleLoaded()
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => {
+          m.once("style.load", () => resolve());
+        });
+    const overviewPromise = fetch("/data/okt-route.json").then((r) => r.json() as Promise<Route>);
+
+    Promise.all([styleReady, overviewPromise])
+      .then(([, overview]) => {
         if (cancelled) return;
+        h.route = { overview, detail: null, showingDetail: false };
         m.addSource("compare-lines", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
         m.addSource("compare-dots", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
         for (const layer of compareLayers()) m.addLayer(layer);
         h.ready = true;
-        watchDetailRoute(m, h.route!, () => cancelled, draw);
+        watchDetailRoute(m, h.route, () => cancelled, draw);
         const hover: Popup = new maplibregl.Popup({ closeButton: false, offset: 8 });
         m.on("mouseenter", COMPARE_DOTS_LAYER, (e) => {
           m.getCanvas().style.cursor = "pointer";
@@ -76,8 +80,11 @@ export default function CompareMap({ points, ranges }: { points: ComparePoint[];
           hover.remove();
         });
         draw();
+      })
+      .catch(() => {
+        // leave the base map visible if the route file could not be loaded
       });
-    })();
+
     return () => {
       cancelled = true;
       h.ready = false;

@@ -13,7 +13,7 @@ import { flagOn } from "@/lib/feature-flags-server";
 import { getFriendProgress, getFriends } from "@/lib/friends";
 import { FRIEND_NOTICES, friendsPath, REQUEST_REFUSALS, type FriendNotice } from "@/lib/friends-input";
 import { originFromHeaders } from "@/lib/origin";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuthUser } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/action-result";
 import { approveRequest, ignoreRequest, regenerateInvite, removeFriend, setDisplayName, setSharing } from "./actions";
 
@@ -43,11 +43,9 @@ export default async function FriendsPage({
   const t = await getTranslations("friends");
   const tDash = await getTranslations("dashboard");
   const format = await getFormatter();
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) return redirect({ href: "/", locale });
+  const supabase = await createClient();
 
   const [friends, { data: token }, { data: profile }] = await Promise.all([
     getFriends(supabase, user.id),

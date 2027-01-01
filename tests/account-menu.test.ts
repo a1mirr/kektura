@@ -16,7 +16,7 @@ function sourceFiles(dir: string): string[] {
 describe("spec 0014: the header strip", () => {
   it("AC-20: the locale layout puts the controls into the logo's strip, inside the translation provider the switcher needs", () => {
     const layout = read("src/app/[locale]/layout.tsx");
-    expect(layout).toMatch(/<NextIntlClientProvider>\s*<SiteLogo locale=\{locale\}>\s*<HeaderControls \/>\s*<\/SiteLogo>/);
+    expect(layout).toMatch(/<NextIntlClientProvider(?:\s[^>]*)?>\s*<SiteLogo locale=\{locale\}>\s*<HeaderControls \/>\s*<\/SiteLogo>/);
   });
 
   it("AC-20: the 404 page, which has no session and no language provider, draws the logo alone", () => {
@@ -51,9 +51,12 @@ describe("spec 0014: the header strip", () => {
   });
 
   it("AC-27: the controls read the session with getUser (never getClaims) and the friends flag per request, and only for a signed-in visitor", () => {
-    const source = read("src/components/HeaderControls.tsx").replace(/^\s*\/\/.*$/gm, ""); // the code, not its comments
-    expect(source).toContain("auth.getUser()");
+    const source = read("src/components/HeaderControls.tsx").replace(/^\s*\/\/.*$/gm, "");
+    const server = read("src/lib/supabase/server.ts").replace(/^\s*\/\/.*$/gm, "");
+    expect(source).toContain("getAuthUser()");
+    expect(server).toContain("auth.getUser()");
     expect(source).not.toContain("getClaims");
+    expect(server).not.toContain("getClaims");
     expect(source).toContain('flagOn("friends")');
     expect(source).toMatch(/user \? await flagOn\("friends"\) : false/);
     expect(source).not.toMatch(/service/i);

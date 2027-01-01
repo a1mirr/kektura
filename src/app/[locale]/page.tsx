@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
-import { hasLocale } from "next-intl";
+import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import { redirect } from "@/i18n/navigation";
 import { routing } from "@/i18n/routing";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/server";
 import { testLoginEnabled } from "@/lib/test-login";
 import PageShell from "@/components/PageShell";
 import Screenshots from "@/components/Screenshots";
@@ -22,10 +22,7 @@ export default async function Home({
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (user) return redirect({ href: "/dashboard", locale });
 
   const t = await getTranslations("home");
@@ -35,7 +32,9 @@ export default async function Home({
       <h1 className="text-4xl font-bold text-blue-700">{t("headline")}</h1>
       <p className="text-lg text-stone-600">{t("subtitle")}</p>
       {error && <p className="text-red-600">{t("authError")}</p>}
-      <SignInButton />
+      <NextIntlClientProvider messages={{ home: { signIn: t("signIn") } }}>
+        <SignInButton />
+      </NextIntlClientProvider>
       {testLoginEnabled() && <TestLoginForm locale={locale} />}
     </PageShell>
   );

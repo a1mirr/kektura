@@ -39,7 +39,7 @@ The webhook listens for messages and for taps on the panel's buttons: after a re
 
 ## First-time setup
 
-1. `sudo bash server-setup.sh`: swap space and log clean-up (the build needs the swap on a server with 1 GB).
+1. `sudo bash server-setup.sh`: swap space, log clean-up, and TCP BBR/MTU sysctl tuning (the build needs the swap on a server with 1 GB).
 2. Node and PM2: install nvm and Node 22, then `npm install -g pm2` and `pm2 startup`.
 3. Caddy:
    ```bash

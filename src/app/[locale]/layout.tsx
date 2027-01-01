@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
-import { getTranslations, setRequestLocale } from "next-intl/server";
+import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
+import { pickMessages } from "@/i18n/pick-messages";
 import { routing } from "@/i18n/routing";
 import { testLoginEnabled } from "@/lib/test-login";
 import TestBanner from "@/components/TestBanner";
@@ -34,12 +35,13 @@ export default async function LocaleLayout({
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
+  const messages = pickMessages(await getMessages(), ["app", "accountMenu", "error"]);
 
   return (
     <html lang={locale}>
       <body className="flex min-h-screen flex-col bg-stone-50 text-stone-900">
         {testLoginEnabled() && <TestBanner />}
-        <NextIntlClientProvider>
+        <NextIntlClientProvider messages={messages}>
           <SiteLogo locale={locale}>
             <HeaderControls />
           </SiteLogo>

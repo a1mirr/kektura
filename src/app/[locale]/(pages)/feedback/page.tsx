@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { hasLocale } from "next-intl";
-import { getTranslations, setRequestLocale } from "next-intl/server";
+import { hasLocale, NextIntlClientProvider } from "next-intl";
+import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
+import { pickMessages } from "@/i18n/pick-messages";
 import { routing } from "@/i18n/routing";
 import PageShell from "@/components/PageShell";
 import { findStamp } from "@/lib/stamp-lookup";
@@ -28,7 +29,9 @@ export default async function FeedbackPage({ params, searchParams }: Props) {
     <PageShell variant="reading">
       <h1 className="mb-4 text-2xl font-bold text-blue-700">{t("title")}</h1>
       <p className="text-stone-700">{t("description")}</p>
-      <FeedbackForm stamp={stamp} />
+      <NextIntlClientProvider messages={pickMessages(await getMessages(), ["feedback"])}>
+        <FeedbackForm stamp={stamp} />
+      </NextIntlClientProvider>
     </PageShell>
   );
 }
