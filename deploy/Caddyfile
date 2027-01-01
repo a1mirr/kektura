@@ -1,4 +1,4 @@
-# The production proxy (spec 0020). No deploy installs this file: after changing it, copy it to the server by hand
+# The production proxy. No deploy installs this file: after changing it, copy it to the server by hand
 # (deploy/README.md, First-time setup, step 3).
 #
 # Needs DNS records for both names pointing at the server. On Cloudflare the proxy must be OFF (grey

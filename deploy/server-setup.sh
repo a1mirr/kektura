@@ -1,6 +1,6 @@
 #!/bin/bash
-# Makes room on a small server (1 GB RAM): trims old logs and adds 2 GB of swap, which the
-# Next.js build needs to avoid running out of memory. Safe to run again. Run as root: sudo bash server-setup.sh
+# Prepares the server: trims old logs, adds 2 GB of swap (needed for Next.js builds on 1 GB RAM),
+# and configures TCP BBR/MTU sysctl tuning. Safe to run again. Run as root: sudo bash server-setup.sh
 set -euo pipefail
 
 if [ "$(id -u)" -ne 0 ]; then
