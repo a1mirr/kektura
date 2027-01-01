@@ -1,12 +1,13 @@
 import { Fragment } from "react";
 import { notFound } from "next/navigation";
-import { hasLocale } from "next-intl";
-import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
+import { hasLocale, NextIntlClientProvider } from "next-intl";
+import { getFormatter, getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import { redirect } from "@/i18n/navigation";
+import { pickMessages } from "@/i18n/pick-messages";
 import { routing } from "@/i18n/routing";
 import { loadDashboardData } from "@/lib/dashboard-data";
 import { flagOn } from "@/lib/feature-flags-server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuthUser } from "@/lib/supabase/server";
 import {
   buildPlaces,
   buildRetired,
@@ -60,11 +61,9 @@ export default async function Dashboard({
   const format = await getFormatter();
   const maxDate = maxStampDate();
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) return redirect({ href: "/", locale });
+  const supabase = await createClient();
 
   const [showRestaurants, { checkpoints, extras: extraList, stamps, extraStamps }] = await Promise.all([
     flagOn("restaurants"),
@@ -139,7 +138,16 @@ export default async function Dashboard({
     { label: t("remaining"), value: format.number(summary.remainingKm) },
   ];
 
+  const messages = pickMessages(await getMessages(), ["dashboard"]);
+
   return (
+    <NextIntlClientProvider messages={messages}>
+      {mapPoints.length > 0 && (
+        <>
+          <link rel="preconnect" href="https://tile.openstreetmap.org" />
+          <link rel="preload" href="/data/okt-route.json" as="fetch" crossOrigin="anonymous" />
+        </>
+      )}
     <PageShell
       stretch
       header={
@@ -373,5 +381,6 @@ export default async function Dashboard({
       </div>
       </BulkDatesProvider>
     </PageShell>
+    </NextIntlClientProvider>
   );
 }

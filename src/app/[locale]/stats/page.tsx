@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { hasLocale } from "next-intl";
-import { getFormatter, getTranslations, setRequestLocale } from "next-intl/server";
+import { hasLocale, NextIntlClientProvider } from "next-intl";
+import { getFormatter, getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import { redirect } from "@/i18n/navigation";
+import { pickMessages } from "@/i18n/pick-messages";
 import { routing } from "@/i18n/routing";
 import { loadDashboardData } from "@/lib/dashboard-data";
 import { flagOn } from "@/lib/feature-flags-server";
@@ -12,7 +13,7 @@ import { originFromHeaders } from "@/lib/origin";
 import { buildPlaces, buildStages, countDone, progressSummary, stampedPlaceKeys, waivedPlaceKeys, walkedRanges } from "@/lib/progress";
 import { shareUrl, telegramShareUrl } from "@/lib/share-card";
 import { loadOwnShareCards } from "@/lib/share-card-server";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuthUser } from "@/lib/supabase/server";
 import MonthChart from "@/components/MonthChart";
 import PageShell from "@/components/PageShell";
 import SharePanel, { type ShareItem } from "@/components/SharePanel";
@@ -35,11 +36,9 @@ export default async function StatsPage({ params }: Props) {
   const dashboardT = await getTranslations("dashboard");
   const format = await getFormatter();
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) return redirect({ href: "/", locale });
+  const supabase = await createClient();
 
   const [showShare, { checkpoints, extras, stamps, extraStamps }] = await Promise.all([flagOn("share"), loadDashboardData(supabase)]);
 
@@ -122,7 +121,11 @@ export default async function StatsPage({ params }: Props) {
         {months.length === 0 ? <p className="text-stone-500">{t("empty")}</p> : <MonthChart months={months} labelledBy="stats-per-month" />}
       </section>
 
-      {showShare && <SharePanel items={shareItems} />}
+      {showShare && (
+        <NextIntlClientProvider messages={pickMessages(await getMessages(), ["share"])}>
+          <SharePanel items={shareItems} />
+        </NextIntlClientProvider>
+      )}
     </PageShell>
   );
 }

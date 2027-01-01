@@ -1,5 +1,5 @@
 import { notFound, redirect } from "next/navigation";
-import { hasLocale } from "next-intl";
+import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations, setRequestLocale } from "next-intl/server";
 import FriendActionButton from "@/components/FriendActionButton";
 import PageShell from "@/components/PageShell";
@@ -8,7 +8,7 @@ import TestLoginForm from "@/components/TestLoginForm";
 import { routing } from "@/i18n/routing";
 import { flagOn } from "@/lib/feature-flags-server";
 import { friendsPath } from "@/lib/friends-input";
-import { createClient } from "@/lib/supabase/server";
+import { createClient, getAuthUser } from "@/lib/supabase/server";
 import { testLoginEnabled } from "@/lib/test-login";
 import { sendRequest } from "../../actions";
 
@@ -22,27 +22,27 @@ export default async function InvitePage({
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
   const t = await getTranslations("friends");
-  const supabase = await createClient();
-
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
 
   // Signed out: through sign-in and back here. The link's owner and its validity are not revealed to someone who has
   // not signed in.
   if (!user) {
+    const tHome = await getTranslations("home");
     const next = `/friends/invite/${token}`;
     return (
       <PageShell variant="card">
         <h1 className="text-2xl font-bold">{t("inviteSignIn")}</h1>
         <div className="flex flex-col items-center gap-4">
-          <SignInButton next={next} />
+          <NextIntlClientProvider messages={{ home: { signIn: tHome("signIn") } }}>
+            <SignInButton next={next} />
+          </NextIntlClientProvider>
           {testLoginEnabled() && <TestLoginForm locale={locale} next={next} />}
         </div>
       </PageShell>
     );
   }
 
+  const supabase = await createClient();
   const { data: inviter } = await supabase.rpc("get_inviter_info", { token });
   if (!inviter || inviter.length === 0) {
     return (

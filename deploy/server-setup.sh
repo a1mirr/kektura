@@ -25,3 +25,11 @@ if ! grep -q "swapfile" /etc/fstab; then
 else
   echo "Swap file already exists."
 fi
+
+cat <<'EOF' > /etc/sysctl.d/99-kektura-tcp.conf
+net.core.default_qdisc = fq
+net.ipv4.tcp_congestion_control = bbr
+net.ipv4.tcp_mtu_probing = 1
+net.ipv4.tcp_slow_start_after_idle = 0
+EOF
+sysctl --system >/dev/null

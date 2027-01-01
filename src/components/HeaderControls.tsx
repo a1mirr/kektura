@@ -1,12 +1,10 @@
 import { flagOn } from "@/lib/feature-flags-server";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/server";
 import AccountMenu from "./AccountMenu";
 import LocaleSwitcher from "./LocaleSwitcher";
 
 export default async function HeaderControls() {
-  const {
-    data: { user },
-  } = await (await createClient()).auth.getUser();
+  const user = await getAuthUser();
   const friends = user ? await flagOn("friends") : false;
 
   return (

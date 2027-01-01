@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { hasLocale } from "next-intl";
-import { getTranslations, setRequestLocale } from "next-intl/server";
+import { hasLocale, NextIntlClientProvider } from "next-intl";
+import { getMessages, getTranslations, setRequestLocale } from "next-intl/server";
 import { redirect } from "@/i18n/navigation";
+import { pickMessages } from "@/i18n/pick-messages";
 import { routing } from "@/i18n/routing";
-import { createClient } from "@/lib/supabase/server";
+import { getAuthUser } from "@/lib/supabase/server";
 import PageShell from "@/components/PageShell";
 import SignOutButton from "@/components/SignOutButton";
 import DeleteAccountButton from "./DeleteAccountButton";
@@ -24,10 +25,7 @@ export default async function AccountPage({ params }: Props) {
   setRequestLocale(locale);
   const t = await getTranslations("account");
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) return redirect({ href: "/", locale });
 
   return (
@@ -40,7 +38,9 @@ export default async function AccountPage({ params }: Props) {
       <section className="rounded-lg bg-white p-4 shadow-sm">
         <h2 className="mb-2 font-semibold text-red-600">{t("dangerZone")}</h2>
         <p className="mb-4 max-w-prose text-sm text-stone-600">{t("dangerZoneDesc")}</p>
-        <DeleteAccountButton />
+        <NextIntlClientProvider messages={pickMessages(await getMessages(), ["account"])}>
+          <DeleteAccountButton />
+        </NextIntlClientProvider>
       </section>
     </PageShell>
   );

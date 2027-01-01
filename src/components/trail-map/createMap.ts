@@ -1,11 +1,13 @@
-import type { Map as MapLibreMap } from "maplibre-gl";
-import type { Route } from "@/lib/route-geometry";
+import type { LngLatBoundsLike, Map as MapLibreMap } from "maplibre-gl";
 import type { MapLibre } from "./types";
 
-export function createTrailMap(maplibregl: MapLibre, element: HTMLElement, overview: Route, attribution: string): MapLibreMap {
+export const TRAIL_BOUNDS: LngLatBoundsLike = [
+  [16.43375, 46.75996],
+  [21.62468, 48.57967],
+];
+
+export function createTrailMap(maplibregl: MapLibre, element: HTMLElement, attribution: string): MapLibreMap {
   maplibregl.setWorkerUrl("/maplibre/maplibre-gl-worker.mjs");
-  const bounds = new maplibregl.LngLatBounds();
-  overview.points.forEach((p) => bounds.extend([p[0], p[1]]));
   const m = new maplibregl.Map({
     container: element,
     style: {
@@ -21,7 +23,7 @@ export function createTrailMap(maplibregl: MapLibre, element: HTMLElement, overv
       },
       layers: [{ id: "osm", type: "raster", source: "osm" }],
     },
-    bounds,
+    bounds: TRAIL_BOUNDS,
     fitBoundsOptions: { padding: 30 },
   });
   m.addControl(new maplibregl.NavigationControl({ showCompass: false }));

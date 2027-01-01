@@ -1,9 +1,10 @@
 import { notFound } from 'next/navigation';
-import { hasLocale } from 'next-intl';
+import { hasLocale, NextIntlClientProvider } from 'next-intl';
+import { pickMessages } from '@/i18n/pick-messages';
 import { routing } from '@/i18n/routing';
-import { getFormatter, getTranslations, setRequestLocale } from 'next-intl/server';
+import { getFormatter, getMessages, getTranslations, setRequestLocale } from 'next-intl/server';
 import { compareWithFriend, getFriends } from '@/lib/friends';
-import { createClient } from '@/lib/supabase/server';
+import { createClient, getAuthUser } from '@/lib/supabase/server';
 import { flagOn } from '@/lib/feature-flags-server';
 import { Link, redirect } from '@/i18n/navigation';
 import CompareSection from '@/components/CompareSection';
@@ -28,11 +29,9 @@ export default async function FriendPage({
   if (!hasLocale(routing.locales, locale)) notFound();
   setRequestLocale(locale);
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const user = await getAuthUser();
   if (!user) return redirect({ href: '/', locale });
+  const supabase = await createClient();
   const friends = await getFriends(supabase, user.id);
   const friend = friends.find(f => f.id === id);
 
@@ -59,7 +58,12 @@ export default async function FriendPage({
     { label: t("remaining"), value: format.number(summary.remainingKm) },
   ];
 
+  const messages = pickMessages(await getMessages(), ["compare", "dashboard"]);
+
   return (
+    <NextIntlClientProvider messages={messages}>
+      <link rel="preconnect" href="https://tile.openstreetmap.org" />
+      <link rel="preload" href="/data/okt-route.json" as="fetch" crossOrigin="anonymous" />
     <PageShell
       header={
         <>
@@ -144,5 +148,6 @@ export default async function FriendPage({
         </div>
       </section>
     </PageShell>
+    </NextIntlClientProvider>
   );
 }

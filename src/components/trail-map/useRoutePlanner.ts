@@ -11,20 +11,21 @@ export function useRoutePlanner(mapRef: MapHandleRef, latest: RefObject<MapInput
   const [routeTo, setRouteTo] = useState<string | null>(null);
   const pairRef = useRef<[number, number] | null>(null);
 
+  const hasEndpoint = Boolean(routeFrom || routeTo);
+
   useEffect(() => {
+    if (!hasEndpoint || hops.length > 0) return;
     let cancelled = false;
     fetch("/data/okt-hops.json")
       .then((r) => r.json() as Promise<Hop[]>)
       .then((items) => {
         if (!cancelled) setHops(items);
       })
-      .catch(() => {
-        // route stats just stay unavailable (the highlight still works)
-      });
+      .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [hasEndpoint, hops.length]);
 
   const refreshSegment = useCallback(() => {
     const { map, ready, route } = mapRef.current;
