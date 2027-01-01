@@ -2,7 +2,7 @@ import type { RefObject } from "react";
 import type { Map as MapLibreMap, Popup } from "maplibre-gl";
 import { setExtraStamped, setPlacesStamped } from "@/app/[locale]/dashboard/actions";
 import type { ActionResult } from "@/lib/action-result";
-import { buildMenu, type MenuAction, type MenuExtras } from "@/lib/map-popups";
+import { buildMenu, googleMapsHref, type MenuAction, type MenuExtras } from "@/lib/map-popups";
 import { newStampDate } from "@/lib/stamp-date";
 import type { MapContext, MapInputs, MapLibre } from "./types";
 
@@ -59,9 +59,14 @@ export function attachStampPopups(
         });
     };
 
+    const coordinates = f.geometry.coordinates as [number, number];
+    const [lng, lat] = coordinates;
+    const mapsHref = googleMapsHref(lat, lng);
     const actions: MenuAction[] = [];
     let subtitle: string | null = null;
-    const extras: MenuExtras = {};
+    const extras: MenuExtras = {
+      links: mapsHref ? [{ label: t("openInGoogleMaps"), href: mapsHref, dataAttr: "mapsLink" }] : [],
+    };
     if (kind === "place") {
       const point = latest.current.points.find((p) => p.placeKey === key);
       const stamped = point?.stamped ?? false;

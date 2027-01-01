@@ -62,6 +62,7 @@
     "markStamped": "Als gewandert markieren",
     "unmarkStamped": "Markierung entfernen",
     "showInList": "In der Liste zeigen",
+    "openInGoogleMaps": "In Google Maps öffnen",
     "kmFromStart": "{km} km ab Írott-kő",
     "routeKm": "Entfernung: {km} km",
     "routeUp": "Aufstieg {m} m",

@@ -62,6 +62,7 @@
     "markStamped": "Отметить пройденным",
     "unmarkStamped": "Снять отметку",
     "showInList": "Показать в списке",
+    "openInGoogleMaps": "Открыть в Google Картах",
     "kmFromStart": "{km} км от Írott-kő",
     "routeKm": "Дистанция: {km} км",
     "routeUp": "подъём {m} м",
