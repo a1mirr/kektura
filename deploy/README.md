@@ -129,12 +129,9 @@ If the hook changed, copy the new `deploy/post-receive` to `~/kektura.git/hooks/
 
 ## After the seeds change
 
-The automatic deploy does not apply seeds: regenerated trail data (spec 0004) goes to production by hand, around
-the merge that ships the code that needs it.
+When `supabase/seed.sql` or `supabase/seed_extra.sql` changes on `main`, `.github/workflows/deploy.yml` (spec 0026 AC-15) backs up the user data, applies the changed seed files automatically after migrations, and `prebuild` (`scripts/clear-fetch-cache.mjs`) removes `.next/cache/fetch-cache` during the server build so the reloaded app serves the updated reference data immediately.
 
-The dashboard caches the checkpoints and extra stamps on the server for up to 24 hours (spec 0002 AC-15), on
-disk as well as in memory, so the cache survives deploys and restarts. After applying changed seeds to
-production (spec 0004), delete the cache folder and restart, otherwise old places are served for up to a day:
+If you ever apply seeds by hand (fallback), delete the cache folder and restart afterwards, otherwise old places are served for up to a day:
 
 ```
 rm -rf ~/kektura_app/.next/cache/fetch-cache

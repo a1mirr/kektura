@@ -187,7 +187,7 @@ jobs:
       # `continue-on-error`, and the migration step below has no status function, so it runs only after this passed.
       - name: Back up the user data before migrating
         id: backup
-        if: env.CONFIGURED == 'true' && steps.missing.outputs.missing == 'true' && env.DRY_RUN != 'true'
+        if: env.CONFIGURED == 'true' && (steps.missing.outputs.missing == 'true' || steps.plan.outputs.has_seeds == 'true') && env.DRY_RUN != 'true'
         timeout-minutes: 10
         env:
           SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
@@ -200,11 +200,11 @@ jobs:
           retention-days: 30
 
       - name: Say that a backup would be taken
-        if: env.CONFIGURED == 'true' && steps.missing.outputs.missing == 'true' && env.DRY_RUN == 'true'
+        if: env.CONFIGURED == 'true' && (steps.missing.outputs.missing == 'true' || steps.plan.outputs.has_seeds == 'true') && env.DRY_RUN == 'true'
         run: |
-          echo "::notice title=Dry run::A backup of the user data would be taken before the migrations are applied."
+          echo "::notice title=Dry run::A backup of the user data would be taken before the migrations or seeds are applied."
           echo "### Backup (dry run)" >> "$GITHUB_STEP_SUMMARY"
-          echo "- A migration is missing, so the user data would be dumped first (artifact pre-migration-${TARGET_SHA7}, 30 days). Nothing was dumped." >> "$GITHUB_STEP_SUMMARY"
+          echo "- A migration or seed change is pending, so the user data would be dumped first (artifact pre-migration-${TARGET_SHA7}, 30 days). Nothing was dumped." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Apply the missing migrations
         id: migrate
@@ -221,6 +221,19 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
           if [ -n "$BASELINE" ]; then args+=(--baseline "$BASELINE"); fi
           node scripts/migrate-production.mjs "${args[@]}"
+
+      - name: Apply changed seeds
+        id: seeds
+        if: env.CONFIGURED == 'true' && steps.plan.outputs.deploy == 'true' && steps.plan.outputs.has_seeds == 'true'
+        timeout-minutes: 10
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          CHANGED_SEEDS: ${{ steps.plan.outputs.seeds }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ "$DRY_RUN" = "true" ]; then args+=(--dry-run); fi
+          node scripts/apply-seeds.mjs "${args[@]}" "$CHANGED_SEEDS"
 
       - name: Push the code to production
         id: push
@@ -259,6 +272,7 @@ jobs:
           MISSING_OUTCOME: ${{ steps.missing.outcome }}
           BACKUP_OUTCOME: ${{ steps.backup.outcome }}
           MIGRATE_OUTCOME: ${{ steps.migrate.outcome }}
+          SEEDS_OUTCOME: ${{ steps.seeds.outcome }}
           PUSH_OUTCOME: ${{ steps.push.outcome }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
         run: |

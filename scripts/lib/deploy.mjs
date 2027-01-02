@@ -20,6 +20,13 @@ export function planDeploy({ production, target, changed = [], targetIsBehind = 
 
 const MIGRATION_FILE = /^\d{4}_[a-z0-9_]+\.sql$/;
 
+export const SEED_FILES = ["supabase/seed.sql", "supabase/seed_extra.sql"];
+
+export function seedFiles(paths) {
+  const set = new Set(paths);
+  return SEED_FILES.filter((file) => set.has(file));
+}
+
 export function migrationFiles(names) {
   return names.filter((name) => MIGRATION_FILE.test(name)).sort();
 }
@@ -65,7 +72,7 @@ export function redact(text, connectionString) {
   return out;
 }
 
-const STEPS = { pick: "choosing the commit to deploy", ci: "checking that CI passed", plan: "reaching production", missing: "checking which migrations are missing", backup: "backing up the user data before the migrations (no migration was applied)", migrate: "applying migrations", push: "pushing the code to production", smoke: "the smoke test" };
+const STEPS = { pick: "choosing the commit to deploy", ci: "checking that CI passed", plan: "reaching production", missing: "checking which migrations are missing", backup: "backing up the user data before the migrations (no migration was applied)", migrate: "applying migrations", seeds: "applying trail seeds", push: "pushing the code to production", smoke: "the smoke test" };
 
 /**
  * @param {{ sha: string, runUrl: string, outcomes: Record<string, string | undefined> }} input

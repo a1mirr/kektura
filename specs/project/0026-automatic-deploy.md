@@ -1,7 +1,7 @@
 # 0026: Automatic migrations and deploy after a merge
 
 Status: Done
-Owner code: `.github/workflows/deploy.yml`, `scripts/migrate-production.mjs`, `scripts/smoke-test.mjs`,
+Owner code: `.github/workflows/deploy.yml`, `scripts/migrate-production.mjs`, `scripts/apply-seeds.mjs`, `scripts/clear-fetch-cache.mjs`, `scripts/smoke-test.mjs`,
 `scripts/notify-telegram.mjs`, `scripts/deploy-plan.mjs`, `scripts/lib/deploy.mjs`, `deploy/ssh-gate.sh`, `deploy/README.md`
 
 ## Goal
@@ -140,14 +140,14 @@ Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `B
 - **AC-11**: The manual procedure stays documented in `deploy/README.md` as the fallback, and `CLAUDE.md` is
   updated: a merge deploys, so "never push to `production` unless asked" becomes "the workflow deploys; a
   manual push is only for a rollback or when the workflow is broken".
+- **AC-15**: When `supabase/seed.sql` or `supabase/seed_extra.sql` changed between production's commit and the target commit, `scripts/deploy-plan.mjs` lists the changed seed files (`has_seeds=true`, `seeds=…`), the deploy backs up the user data first (AC-14), and applies the changed seed files in order (`seed.sql`, then `seed_extra.sql`) after migrations (`scripts/apply-seeds.mjs`, respecting `--dry-run`, redacting secrets and dropping `DETAIL:` on error). During `npm run build` on the server, `prebuild` (`scripts/clear-fetch-cache.mjs`) removes `.next/cache/fetch-cache` so the reloaded app serves the updated reference data immediately.
 
 ## Out of scope
 
 A staging environment; preview deployments of pull requests; blue-green or zero-downtime deploys (spec 0020
 leaves that to be tried on the server first); automatic rollback of a deployed build or a migration; running
 the Supabase advisors (they exist only in the Supabase MCP, so they stay a manual look after a schema change);
-turning feature flags on (a flag is a database row, switched in the Supabase dashboard or in a migration, spec 0035 AC-10); applying regenerated trail
-seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual (`deploy/README.md`).
+turning feature flags on (a flag is a database row, switched in the Supabase dashboard or in a migration, spec 0035 AC-10).
 
 ## Notes
 
@@ -202,3 +202,4 @@ seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual
 | AC-9 | `tests/deploy-workflow.test.ts` (failure notification step, job summary), `tests/notify-telegram.test.ts` (the message, no token in the output, against a fake API); manual (it needs a real failing run): break a step on purpose once on a throwaway commit and see the Telegram message. Last checked: never recorded. |
 | AC-11 | `tests/deploy-workflow.test.ts` (`CLAUDE.md` and `deploy/README.md` describe the workflow and the fallback) |
 | AC-12 | `tests/deploy-plan.test.ts` (which paths deploy, older and already deployed commits) |
+| AC-15 | `tests/apply-seeds.test.ts` (seed selection, order, dry-run, redaction, `DETAIL:` stripping, unknown file refusal), `tests/deploy-workflow.test.ts` (backup includes changed seeds, `Apply changed seeds` step runs after migrations and before push, failure step includes `SEEDS_OUTCOME`, `prebuild` clears `fetch-cache`) |
