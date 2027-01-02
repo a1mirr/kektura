@@ -1,5 +1,9 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { applySeeds, Problem } from "../scripts/apply-seeds.mjs";
+import { applySeeds, cli, Problem } from "../scripts/apply-seeds.mjs";
 import { seedFiles } from "../scripts/lib/deploy.mjs";
 
 describe("spec 0026: automatic seed application (AC-15)", () => {
@@ -74,5 +78,49 @@ describe("spec 0026: automatic seed application (AC-15)", () => {
     expect(caught).not.toContain("supersecret");
     expect(caught).not.toContain("DETAIL:");
     expect(caught).toContain("HINT: check");
+  });
+
+  it("AC-15: cli parses comma-separated seed files, respects --dry-run, and writes GITHUB_STEP_SUMMARY", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "apply-seeds-"));
+    const summary = path.join(dir, "summary.md");
+    const calls: string[][] = [];
+    const printed: string[] = [];
+    try {
+      cli({
+        argv: ["--dry-run", "supabase/seed.sql,supabase/seed_extra.sql"],
+        env: { SUPABASE_DB_URL: "postgres://u:p@h/db", GITHUB_STEP_SUMMARY: summary },
+        psql: (args: string[]) => {
+          calls.push(args);
+          return { status: 0, stdout: "", stderr: "" };
+        },
+        print: (line: string) => printed.push(line),
+      });
+      expect(calls).toEqual([]);
+      expect(printed).toEqual(["Would apply supabase/seed.sql.", "Would apply supabase/seed_extra.sql."]);
+      expect(fs.readFileSync(summary, "utf8")).toContain("### Seeds (dry run)\n- Would apply supabase/seed.sql.\n- Would apply supabase/seed_extra.sql.\n");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("AC-15: clear-fetch-cache.mjs removes <NEXT_DIST_DIR>/cache/fetch-cache without touching sibling caches", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fetch-cache-"));
+    const fetchCache = path.join(dir, "cache", "fetch-cache");
+    const siblingCache = path.join(dir, "cache", "webpack");
+    fs.mkdirSync(fetchCache, { recursive: true });
+    fs.mkdirSync(siblingCache, { recursive: true });
+    fs.writeFileSync(path.join(fetchCache, "entry"), "old");
+    fs.writeFileSync(path.join(siblingCache, "keep"), "ok");
+    try {
+      const res = spawnSync(process.execPath, ["scripts/clear-fetch-cache.mjs"], {
+        env: { ...process.env, NEXT_DIST_DIR: dir },
+        encoding: "utf8",
+      });
+      expect(res.status, res.stderr).toBe(0);
+      expect(fs.existsSync(fetchCache)).toBe(false);
+      expect(fs.existsSync(path.join(siblingCache, "keep"))).toBe(true);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

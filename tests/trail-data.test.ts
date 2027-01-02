@@ -79,17 +79,17 @@ describe("spec 0004: hops (okt-hops.json)", () => {
     expect(round1(walking.reduce((s, h) => s + h.km, 0))).toBe(tableKm);
   });
 
-  it("AC-20: seed place km matches every walking hop in the MTSZ table, adds 0 for ferries, and totals the table km", () => {
+  it("AC-20: seed place km matches every hop in okt-hops.json (booklet km for walking, track km for ferry) and totals the chain", () => {
     const placeKm = new Map<string, number>();
     for (const s of seedCoordinates) {
       placeKm.set(s.placeKey, Math.max(placeKm.get(s.placeKey) ?? 0, s.km));
     }
     for (const h of hops) {
       const delta = round1(placeKm.get(h.b)! - placeKm.get(h.a)!);
-      expect(delta, `${h.a} -> ${h.b}`).toBe(h.ferry ? 0 : h.km);
+      expect(delta, `${h.a} -> ${h.b}`).toBe(h.km);
     }
-    const tableKm = round1(stagesJson.stages.reduce((s, st) => s + st.km, 0));
-    expect(round1(Math.max(...placeKm.values()) - Math.min(...placeKm.values()))).toBe(tableKm);
+    const chainKm = round1(hops.reduce((s, h) => s + h.km, 0));
+    expect(round1(Math.max(...placeKm.values()) - Math.min(...placeKm.values()))).toBe(chainKm);
   });
 });
 

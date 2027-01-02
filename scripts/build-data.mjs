@@ -159,13 +159,13 @@ fs.mkdirSync("public/data", { recursive: true });
 fs.writeFileSync("public/data/okt-hops.json", JSON.stringify(hopList));
 console.log(`public/data/okt-hops.json: ${hopList.length} hops (${hopList.filter((h) => h.ferry).length} ferry)`);
 
-// Ferry hops contribute 0 on the walking km scale so checkpoint distances and totals match the MTSZ booklet.
+// Walking hops match the MTSZ booklet table; ferry hops keep their track distance from okt-hops.json so both banks keep distinct km for map slicing and routing.
 const placeIdx = new Map();
 for (const w of waypoints) placeIdx.set(placeKey(w.code), Math.max(placeIdx.get(placeKey(w.code)) ?? 0, w.index));
 const anchors = [{ index: placeIdx.get(hopList[0].a), km: 0 }];
 let cumTenths = 0;
 for (const h of hopList) {
-  if (!h.ferry) cumTenths += Math.round(h.km * 10);
+  cumTenths += Math.round(h.km * 10);
   anchors.push({ index: placeIdx.get(h.b), km: cumTenths / 10 });
 }
 const km = calibrateKm(rawKm, anchors);

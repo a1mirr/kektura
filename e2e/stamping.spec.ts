@@ -19,10 +19,10 @@ test.describe("spec 0001 + 0002: stamping on the dashboard", () => {
 
     await place(page, "OKTPH_02").getByRole("button", { name: "Add stamp" }).click();
     await expect(stat(page, "Stamps")).toHaveText("2 / 161");
-    await expect(stat(page, "Kilometres")).toHaveText("8.1");
+    await expect(stat(page, "Kilometres")).toHaveText("8.2");
 
     await page.reload();
-    await expect(stat(page, "Kilometres")).toHaveText("8.1");
+    await expect(stat(page, "Kilometres")).toHaveText("8.2");
 
     await expandAllStages(page);
     await place(page, "OKTPH_02").getByRole("button", { name: "Remove" }).click();
@@ -37,7 +37,7 @@ test.describe("spec 0001 + 0002: stamping on the dashboard", () => {
 
     await stage2.getByRole("button", { name: "Stamp stage" }).click();
     await expect(stat(page, "Stamps")).toHaveText("10 / 161");
-    await expect(stat(page, "Kilometres")).toHaveText("72.4");
+    await expect(stat(page, "Kilometres")).toHaveText("72.6");
     await expect(stage2.locator("[aria-expanded]")).toContainText("9/9");
 
     await stage2.getByRole("button", { name: "Clear stage" }).click();

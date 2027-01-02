@@ -22,11 +22,11 @@ async function openStats(page: Page, path = "/en/stats") {
 
 const walkedMonths = [
   { name: "December 2025", text: "December 2025\n1 stamp\n0 km\nStage 1" },
-  { name: "January 2026", text: "January 2026\n2 stamps\n8.1 km\nStage 1" },
+  { name: "January 2026", text: "January 2026\n2 stamps\n8.2 km\nStage 1" },
   { name: "February 2026", text: "February 2026\nNo stamps this month" },
   { name: "March 2026", text: "March 2026\n1 extra stamp\nStage 1" },
-  { name: "April 2026", text: "April 2026\n1 stamp\n9.7 km\nStage 1" },
-  { name: "May 2026", text: "May 2026\n1 stamp\n20.6 km\nStage 1" },
+  { name: "April 2026", text: "April 2026\n1 stamp\n9.8 km\nStage 1" },
+  { name: "May 2026", text: "May 2026\n1 stamp\n20.7 km\nStage 1" },
 ];
 
 test.describe("spec 0037: the stats page", () => {
@@ -61,7 +61,7 @@ test.describe("spec 0037: the stats page", () => {
       km: await stat(page, "Kilometres").innerText(),
       remaining: await stat(page, "Remaining, km").innerText(),
     };
-    expect(dashboard).toMatchObject({ stamps: "5 / 161", km: "38.4" });
+    expect(dashboard).toMatchObject({ stamps: "5 / 161", km: "38.7" });
 
     await openStats(page);
     await expect(stat(page, "Stamps")).toHaveText(dashboard.stamps);
@@ -74,7 +74,7 @@ test.describe("spec 0037: the stats page", () => {
       await expect(tooltip(page)).toContainText(name);
       sum += Number(/([\d.]+) km/.exec(await tooltip(page).innerText())?.[1] ?? 0);
     }
-    expect(Math.round(sum * 10) / 10).toBe(38.4);
+    expect(Math.round(sum * 10) / 10).toBe(38.7);
   });
 
   test("AC-3: completed stages are counted as the dashboard counts them", async ({ page }) => {
@@ -158,7 +158,7 @@ test.describe("spec 0037: the stats page", () => {
     const email = await signInAsNewUser(page);
     seedStatsWalk(email);
     await openStats(page);
-    await expect(bar(page, "January 2026: 2 stamps, 8.1 km, Stage 1")).toBeVisible();
+    await expect(bar(page, "January 2026: 2 stamps, 8.2 km, Stage 1")).toBeVisible();
     await expect(bar(page, "February 2026: No stamps this month")).toBeVisible();
     await expect(bar(page, "March 2026: 1 extra stamp, Stage 1")).toBeVisible();
     await expect(page.getByRole("group", { name: "Stamps per month" })).toBeVisible();

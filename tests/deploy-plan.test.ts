@@ -1,3 +1,7 @@
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { needsDeploy, planDeploy } from "../scripts/lib/deploy.mjs";
 import { inspect, productionMain, Problem } from "../scripts/deploy-plan.mjs";
@@ -112,5 +116,44 @@ describe("spec 0026 AC-12: what is read from git", () => {
   it("has nothing to compare when production has no main or already runs the target", () => {
     expect(inspect("", B, git({}))).toMatchObject({ comparable: true, changed: [] });
     expect(inspect(B, B, git({}))).toMatchObject({ comparable: true, changed: [] });
+  });
+
+  it("AC-15: deploy-plan.mjs writes has_seeds and seeds to GITHUB_OUTPUT when seed files changed", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "deploy-plan-"));
+    const remote = path.join(dir, "prod.git");
+    const work = path.join(dir, "work");
+    const out = path.join(dir, "github-output.txt");
+    const runGit = (cwd: string, ...args: string[]) =>
+      spawnSync("git", ["-C", cwd, "-c", "user.name=t", "-c", "user.email=t@t", ...args], { encoding: "utf8" });
+    try {
+      spawnSync("git", ["init", "--bare", "-b", "main", remote]);
+      fs.mkdirSync(work);
+      runGit(work, "init", "-b", "main");
+      fs.mkdirSync(path.join(work, "supabase"));
+      fs.writeFileSync(path.join(work, "supabase", "seed.sql"), "-- v1\n");
+      runGit(work, "add", ".");
+      runGit(work, "commit", "-m", "v1");
+      runGit(work, "remote", "add", "production", remote);
+      runGit(work, "push", "production", "main");
+
+      fs.writeFileSync(path.join(work, "supabase", "seed.sql"), "-- v2\n");
+      runGit(work, "add", ".");
+      runGit(work, "commit", "-m", "v2");
+      const target = runGit(work, "rev-parse", "HEAD").stdout.trim();
+
+      const script = path.resolve("scripts/deploy-plan.mjs");
+      const res = spawnSync(process.execPath, [script, target, "production"], {
+        cwd: work,
+        env: { ...process.env, GITHUB_OUTPUT: out },
+        encoding: "utf8",
+      });
+      expect(res.status, res.stderr).toBe(0);
+      const output = fs.readFileSync(out, "utf8");
+      expect(output).toContain("deploy=true\n");
+      expect(output).toContain("has_seeds=true\n");
+      expect(output).toContain("seeds=supabase/seed.sql\n");
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

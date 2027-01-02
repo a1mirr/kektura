@@ -178,7 +178,7 @@ test.describe("spec 0006: the pages at a phone's width", { tag: "@mobile" }, () 
       await may.tap();
       await expect(tooltip).toContainText("May 2026", { timeout: 1_000 });
     }).toPass();
-    await expect(tooltip).toContainText("20.6 km");
+    await expect(tooltip).toContainText("20.7 km");
     await expectNoSidewaysScroll(page, "sideways scroll on the stats page with a tooltip open");
     const box = (await tooltip.boundingBox())!;
     expect(box.x).toBeGreaterThanOrEqual(0);

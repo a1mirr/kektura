@@ -10,7 +10,7 @@ async function requestedFriendship(browser: Browser) {
   await anaPage.locator("#place-OKTPH_01_DDKPH_01").getByRole("button", { name: "Add stamp" }).click();
   await expect(stat(anaPage, "Stamps")).toHaveText("1 / 161");
   await anaPage.locator("#place-OKTPH_02").getByRole("button", { name: "Add stamp" }).click();
-  await expect(stat(anaPage, "Kilometres")).toHaveText("8.1");
+  await expect(stat(anaPage, "Kilometres")).toHaveText("8.2");
 
   await anaPage.goto("/en/friends");
   await anaPage.getByLabel("Your name (shown to friends)").fill("Ana");
@@ -69,7 +69,7 @@ test.describe("spec 0024: friends", () => {
     await approve(anaPage);
     await bobPage.goto("/en/friends");
     const row = bobPage.getByRole("listitem").filter({ hasText: "Ana" });
-    await expect(row).toContainText("2 of 161 stamps · 8.1 km · stages completed: 0");
+    await expect(row).toContainText("2 of 161 stamps · 8.2 km · stages completed: 0");
     await expect(row.getByText("Sharing progress")).toBeVisible();
     await anaPage.reload();
     await expect(anaPage.getByRole("listitem").filter({ hasText: "0 of 161 stamps" })).toBeVisible();
@@ -77,7 +77,7 @@ test.describe("spec 0024: friends", () => {
     await row.getByRole("link", { name: "Ana" }).click();
     await expect(bobPage.getByRole("heading", { name: "Ana" })).toBeVisible();
     await expect(stat(bobPage, "Stamps")).toHaveText("2 / 161");
-    await expect(stat(bobPage, "Kilometres")).toHaveText("8.1");
+    await expect(stat(bobPage, "Kilometres")).toHaveText("8.2");
     await expect(bobPage.getByLabel("Date of the stamp")).toHaveCount(0);
     const friendPage = bobPage.url();
 

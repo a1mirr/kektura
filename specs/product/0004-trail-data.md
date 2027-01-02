@@ -74,7 +74,7 @@ and safe to regenerate whenever MTSZ (or heyjoe.hu) publishes a new file.
   before the place, so no URL, anchor, stored value, message or React key is built from it (rows are addressed by `place_key`, stages by their
   number), and a place key never looks like a label. The counts the app shows (161 places, the stage totals) come from the data, never
   from a constant.
-- **AC-20**: `km_from_start` (official and extra stamps) and the `km` coordinate of `okt-route*.json` are piecewise-linearly calibrated to the MTSZ hop table: between every neighbouring pair of places (anchored at each place's furthest-along variant), walking hops match their table km (`b.km - a.km === h.km`), ferry hops add `0` on the walking km scale (so the last place's km matches the MTSZ table total, 1183.1 km today, while `okt-hops.json` keeps the raw track distance for the route planner), and vertices, earlier variants and extra stamps interpolate linearly inside their hop.
+- **AC-20**: `km_from_start` (official and extra stamps) and the `km` coordinate of `okt-route*.json` are piecewise-linearly calibrated to `okt-hops.json`: between every neighbouring pair of places (anchored at each place's furthest-along variant), walking hops match their MTSZ table km (`b.km - a.km === h.km`), ferry hops keep their track distance from `okt-hops.json` (so both banks keep distinct km for map slicing and route-planner highlighting), and vertices, earlier variants and extra stamps interpolate linearly inside their hop.
 
 ## Out of scope
 
@@ -110,10 +110,8 @@ older ones say nothing of it. A stamp introduced before 2014 has no published da
    wrote before it failed are not to be kept (`git checkout -- supabase public/data`).
 3. If the km or the stage changed, update `okt-stages.json`; write the new description's translations into `src/content/stamp-descriptions.json` (spec 0033 AC-5:
    regenerating does not touch them, and the old ones describe the old place). `npm test` (AC-16 to AC-19, the translations), `npm run testdb:reset`, `npm run e2e`.
-4. A changelog entry (spec 0018 AC-7) and the pull request; the merge deploys the code and the migrations (spec 0026), not the seeds.
-5. Apply the seed to production (`begin` ... `commit` in one go, after reading its cleanup as a read-only query, AC-9), then expire the reference data (step 4 of
-   Regenerating: `deploy/README.md`, "After the seeds change"): until then the old place is served for up to 24 hours.
-6. Read-only check that production serves the new place: `select code, lat, lng, moved_on from public.checkpoints where code = '<code>'` shows the new coordinates and the
+4. A changelog entry (spec 0018 AC-7) and the pull request; the merge deploys the code, migrations and changed seeds automatically and clears `.next/cache/fetch-cache` during build (spec 0026 AC-15).
+5. Read-only check that production serves the new place: `select code, lat, lng, moved_on from public.checkpoints where code = '<code>'` shows the new coordinates and the
    day, and the dashboard's row and popup show the note (spec 0001 AC-29).
 The note and the ring disappear by themselves 180 days after `moved_on`; the entry may stay in the file or go (AC-16).
 
@@ -158,5 +156,5 @@ exists in any open source (MTSZ owns it), so don't scrape for it; the plan is us
 | The routine of "A stamp that moved" against production | manual (it needs production and an MTSZ file with a real move, and no real move is entered yet): follow the recipe under Notes. Last checked: never recorded. |
 | AC-12 | `tests/stamp-dates-database.test.ts` (against the local database, in a transaction that is rolled back: a seed with a place inserted mid-stage keeps every id and every stamp with its date and shifts the places after it) |
 | AC-13 | `tests/labels.test.ts` (a source scan: a label is never a key, id, link, anchor or stored value; a place key is never label-shaped); `src/lib/trail-facts.ts` and `tests/trail-data.test.ts` (the counts come from the data, 0015 AC-2) |
-| AC-20 | `tests/calibrate-km.test.ts` (piecewise-linear interpolation, ferry zero-delta, pre/post anchor behaviour, monotonicity guards) and `tests/trail-data.test.ts` (every walking hop's seed place km delta equals its MTSZ table km, ferry delta is 0, and last place km equals the MTSZ table total) |
-| AC-9 (a real source file) | manual (it needs the downloaded GPX files): after regenerating, read the seed's `begin` ... `commit` block and run its cleanup as a read-only query first (codes not in the new list, stamps that would move) before applying it to production. Last checked: 2026-10-04 (the seeds were regenerated from the files of 2026-09-24: production already held exactly their rows, so the cleanup had nothing to remove). |
+| AC-20 | `tests/calibrate-km.test.ts` (piecewise-linear interpolation, pre/post anchor behaviour, monotonicity guards) and `tests/trail-data.test.ts` (every hop's seed place km delta equals `okt-hops.json`, walking hops match the MTSZ table, and last place km equals the sum of all hops) |
+| AC-9 (a real source file) | manual (it needs the downloaded GPX files): after regenerating, read the seed's `begin` ... `commit` block and run its cleanup as a read-only query first (codes not in the new list, stamps that would move) before applying it to production. Last checked: 2027-01-02 (regenerated from `okt_bh_20261001.gpx` and `okt_teljes_20260924.gpx`: all 221 codes in `seed_codes` match production, so cleanup removes nothing). |

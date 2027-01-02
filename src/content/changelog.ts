@@ -18,10 +18,10 @@ export const CHANGELOG: ChangelogEntry[] = [
       {
         kind: "improved",
         text: {
-          en: "Every stage, stretch and total distance on the dashboard (1,183.1 km) now matches the official MTSZ booklet table instead of drifting with GPX track simplification, and the Virágos-nyereg stamp uses MTSZ's updated coordinates.",
-          ru: "Длина каждого этапа, перегона и всего маршрута на дашборде (1183,1 км) теперь совпадает с официальной таблицей MTSZ и не зависит от упрощения GPX-трека, а для печати Virágos-nyereg обновлены координаты MTSZ.",
-          hu: "A vezérlőpulton minden szakasz, távrész és a teljes táv (1183,1 km) mostantól pontosan megegyezik a hivatalos MTSZ-táblázattal a GPX-egyszerűsítés miatti eltérés helyett, a Virágos-nyereg bélyegző pedig megkapta az MTSZ frissített koordinátáit.",
-          de: "Jede Etappe, jeder Abschnitt und die Gesamtlänge auf dem Dashboard (1.183,1 km) entsprechen jetzt der offiziellen MTSZ-Tabelle statt durch GPX-Vereinfachung abzuweichen, und der Stempel Virágos-nyereg nutzt die aktualisierten MTSZ-Koordinaten.",
+          en: "Every stage and walking stretch on the dashboard now matches the official MTSZ booklet table instead of drifting with GPX track simplification, and the Virágos-nyereg stamp uses MTSZ's updated coordinates.",
+          ru: "Длина каждого этапа и пешего перегона на дашборде теперь совпадает с официальной таблицей MTSZ и не зависит от упрощения GPX-трека, а для печати Virágos-nyereg обновлены координаты MTSZ.",
+          hu: "A vezérlőpulton minden szakasz és gyalogos távrész mostantól pontosan megegyezik a hivatalos MTSZ-táblázattal a GPX-egyszerűsítés miatti eltérés helyett, a Virágos-nyereg bélyegző pedig megkapta az MTSZ frissített koordinátáit.",
+          de: "Jede Etappe und jeder Wanderabschnitt auf dem Dashboard entspricht jetzt der offiziellen MTSZ-Tabelle statt durch GPX-Vereinfachung abzuweichen, und der Stempel Virágos-nyereg nutzt die aktualisierten MTSZ-Koordinaten.",
         },
       },
     ],

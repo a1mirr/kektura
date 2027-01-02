@@ -39,10 +39,10 @@ spec, then the code):
 Also on 2026-10-03: the owner gave the author a standing permission to merge the author's own pull requests once CI
 is green and the fresh review is done (`CLAUDE.md`, spec 0021 AC-6). With no approval gate, such a merge is a deploy.
 
-The backup before a migration (AC-14) stores the dump as a workflow
+The backup before a migration or changed seed (AC-14, AC-15) stores the dump as a workflow
 artifact, encrypted to the owner's public certificate (spec 0012 AC-6: a public repository's artifacts are open to everyone); it dumps only the six
 user-data tables, because the schema and the reference data come back from git (migrations and seeds); and it is taken
-only when a migration is missing, so a deploy that changes no schema is as fast as before. Restore: spec 0012, Notes.
+only when a migration is missing or a seed file changed, so a code-only deploy is as fast as before. Restore: spec 0012, Notes.
 
 Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `BACKUP_PUBLIC_KEY` are also used by `backup.yml`): `DEPLOY_SSH_KEY` (private key), `DEPLOY_KNOWN_HOSTS`
 (the server's host key line, from `ssh-keyscan`), `SUPABASE_DB_URL` (exists), `BACKUP_PUBLIC_KEY` (the certificate the backup is encrypted to, spec 0012 AC-6),
@@ -94,15 +94,15 @@ Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `B
   say), which a local test database does not reveal: write a migration that converts user data so that it cannot fail
   on a value.
 
-- **AC-14**: Before the first missing migration is applied, the deploy dumps the user data with the action of spec
+- **AC-14**: Before the first missing migration or changed seed file (AC-15) is applied, the deploy dumps the user data with the action of spec
   0012 AC-5 (the same six tables, the same check) and stores the dump as the workflow artifact `pre-migration-<sha7>`
   (the deployed commit) for 30 days. Whether a migration is missing is decided by the migration script's own dry run
-  (`--dry-run`, which writes `missing=true|false` to the step's output), so one place knows. A deploy with no missing
-  migration takes no dump; a dry run of the deploy says that a dump would be taken and takes none. A dump that fails
-  or does not pass its check fails its step, so the deploy stops before any migration runs, and the failure is
+  (`--dry-run`, which writes `missing=true|false` to the step's output), and whether a seed changed is decided by `scripts/deploy-plan.mjs` (`has_seeds=true|false`). A deploy with no missing
+  migration and no changed seed takes no dump; a dry run of the deploy says that a dump would be taken and takes none. A dump that fails
+  or does not pass its check fails its step, so the deploy stops before any migration or seed runs, and the failure is
   reported like any failed step (AC-9). The dump is encrypted to the certificate in the repository secret `BACKUP_PUBLIC_KEY`
-  (spec 0012 AC-6); without it the backup step fails, so a deploy that has a migration to apply stops before applying it,
-  while a deploy without a migration needs no certificate and the secret is not among the ones whose absence skips the run.
+  (spec 0012 AC-6); without it the backup step fails, so a deploy that has a migration or seed to apply stops before applying it,
+  while a code-only deploy needs no certificate and the secret is not among the ones whose absence skips the run.
 
 ### The code
 
