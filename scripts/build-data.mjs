@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { calibrateKm } from "./lib/calibrate-km.mjs";
 import { attr, flatMeters, nearestVertex, readTrack } from "./lib/geo.mjs";
 import { readRetiredStamps, retiredStampsSql } from "./lib/retired-stamps.mjs";
 import { readStampDates, stampDatesSql } from "./lib/stamp-dates.mjs";
@@ -27,14 +28,14 @@ const tag = (src, t) => {
   const m = src.match(new RegExp(`<${t}>([\\s\\S]*?)</${t}>`));
   return m ? decode(m[1].trim()) : null;
 };
-const { points: raw, km } = readTrack(routePath);
-const totalKm = km[km.length - 1];
+const { points: raw, km: rawKm } = readTrack(routePath);
+const totalRawKm = rawKm[rawKm.length - 1];
 
-const snap = (item) => {
+const snapTo = (item, kmScale) => {
   const { index, distance } = nearestVertex(raw, (p) => flatMeters(item.lng, item.lat, p));
-  return { km: km[index], offTrackM: distance };
+  return { index, km: kmScale[index], offTrackM: distance };
 };
-console.log(`track points: ${raw.length}, length: ${totalKm.toFixed(1)} km`);
+console.log(`track points: ${raw.length}, raw length: ${totalRawKm.toFixed(1)} km`);
 
 // Douglas-Peucker on plain lon/lat degrees (fine at this latitude for display purposes).
 function simplify(points, tol) {
@@ -68,15 +69,13 @@ function simplify(points, tol) {
   return points.map((_, i) => i).filter((i) => keep[i]);
 }
 
-function writeRoute(file, tolDeg) {
+function writeRoute(file, tolDeg, kmScale) {
   const idx = simplify(raw, tolDeg);
-  const pts = idx.map((i) => [+raw[i][0].toFixed(5), +raw[i][1].toFixed(5), +km[i].toFixed(2)]);
+  const pts = idx.map((i) => [+raw[i][0].toFixed(5), +raw[i][1].toFixed(5), +kmScale[i].toFixed(2)]);
   fs.mkdirSync("public/data", { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ points: pts }));
   console.log(`${file}: ${pts.length} points, ${(fs.statSync(file).size / 1024).toFixed(0)} KB`);
 }
-writeRoute("public/data/okt-route.json", 0.0003);
-writeRoute("public/data/okt-route-detail.json", 0.00003);
 
 const stampsXml = fs.readFileSync(stampsPath, "utf8");
 const waypoints = [...stampsXml.matchAll(/<wpt\b([^>]*)>([\s\S]*?)<\/wpt>/g)].map((m) => {
@@ -92,7 +91,7 @@ const waypoints = [...stampsXml.matchAll(/<wpt\b([^>]*)>([\s\S]*?)<\/wpt>/g)].ma
   };
 });
 
-for (const w of waypoints) Object.assign(w, snap(w));
+for (const w of waypoints) Object.assign(w, snapTo(w, rawKm));
 waypoints.sort((a, b) => a.km - b.km || a.code?.localeCompare(b.code ?? "") || 0);
 
 const missing = waypoints.filter((w) => !w.code);
@@ -156,8 +155,23 @@ hopList.forEach((h, i) => {
 if (new Set([hopList[0].a, ...hopList.map((h) => h.b)]).size !== placeNames.size) {
   throw new Error("hops do not cover all places");
 }
+fs.mkdirSync("public/data", { recursive: true });
 fs.writeFileSync("public/data/okt-hops.json", JSON.stringify(hopList));
 console.log(`public/data/okt-hops.json: ${hopList.length} hops (${hopList.filter((h) => h.ferry).length} ferry)`);
+
+// Walking hops match the MTSZ booklet table; ferry hops keep their track distance from okt-hops.json so both banks keep distinct km for map slicing and routing.
+const placeIdx = new Map();
+for (const w of waypoints) placeIdx.set(placeKey(w.code), Math.max(placeIdx.get(placeKey(w.code)) ?? 0, w.index));
+const anchors = [{ index: placeIdx.get(hopList[0].a), km: 0 }];
+let cumTenths = 0;
+for (const h of hopList) {
+  cumTenths += Math.round(h.km * 10);
+  anchors.push({ index: placeIdx.get(h.b), km: cumTenths / 10 });
+}
+const km = calibrateKm(rawKm, anchors);
+for (const w of waypoints) w.km = km[w.index];
+writeRoute("public/data/okt-route.json", 0.0003, km);
+writeRoute("public/data/okt-route-detail.json", 0.00003, km);
 
 // The MTSZ's dates for new stamps: every code must be one of the seed's, or the date would silently go nowhere.
 const stampDates = readStampDates();
@@ -245,7 +259,7 @@ if (extraPath) {
     .filter((e) => Math.min(...waypoints.map((o) => flatMeters(e.lng, e.lat, [o.lng, o.lat]))) > 60);
 
   for (const e of extras) {
-    Object.assign(e, snap(e));
+    Object.assign(e, snapTo(e, km));
     e.offTrackM = Math.round(e.offTrackM);
     e.code = `${e.lat.toFixed(4)},${e.lng.toFixed(4)}:${e.name}`;
   }

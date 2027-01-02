@@ -337,10 +337,10 @@ describe("spec 0026: the deploy workflow", () => {
       expect([...order].sort((a, b) => a - b)).toEqual(order);
     });
 
-    it("AC-14: the dump runs only when a migration is missing, never in a dry run, and is stored as pre-migration-<sha7> for 30 days", () => {
+    it("AC-14: the dump runs only when a migration is missing or seeds changed, never in a dry run, and is stored as pre-migration-<sha7> for 30 days", () => {
       const backup = step("Back up the user data before migrating");
       expect(backup).toContain("id: backup");
-      expect(backup).toContain("if: env.CONFIGURED == 'true' && steps.missing.outputs.missing == 'true' && env.DRY_RUN != 'true'");
+      expect(backup).toContain("if: env.CONFIGURED == 'true' && (steps.missing.outputs.missing == 'true' || steps.plan.outputs.has_seeds == 'true') && env.DRY_RUN != 'true'");
       expect(backup).toContain("uses: ./.github/actions/dump-user-data");
       expect(backup).toContain("artifact-name: pre-migration-${{ env.TARGET_SHA7 }}");
       expect(backup).toContain("retention-days: 30");
@@ -357,7 +357,7 @@ describe("spec 0026: the deploy workflow", () => {
 
     it("AC-14: a dry run says that a dump would be taken and takes none", () => {
       const say = step("Say that a backup would be taken");
-      expect(say).toContain("steps.missing.outputs.missing == 'true' && env.DRY_RUN == 'true'");
+      expect(say).toContain("(steps.missing.outputs.missing == 'true' || steps.plan.outputs.has_seeds == 'true') && env.DRY_RUN == 'true'");
       expect(say).toContain("would be taken");
       expect(say).not.toContain("uses:");
       expect(say).not.toContain("secrets.");
@@ -396,10 +396,10 @@ describe("spec 0026: the deploy workflow", () => {
     expect(claude).toContain("only for a rollback or when the workflow is broken");
     expect(claude).toMatch(/never push to `production` unless the user asks/);
     expect(claude).toContain("insert into public.applied_migrations (file_name) values ('0031_x.sql')");
-    expect(claude).toContain("regenerated trail seeds (spec 0004) are not applied by the workflow");
+    expect(claude).toContain("regenerated trail seeds (spec 0004) are also applied automatically by the workflow");
     expect(claude).not.toContain("Nothing deploys by itself");
     const readme = read("deploy/README.md");
-    for (const part of ["## Automatic deploys", "### One-time setup", "## Deploying by hand (the fallback)", "DEPLOY_SSH_KEY", "DEPLOY_KNOWN_HOSTS", "SUPABASE_DB_URL", "TELEGRAM_BOT_TOKEN", "deploy-gate", 'restrict,command="/home/a1mirr/bin/deploy-gate"', "dry_run", "baseline", "0024_friends.sql", "insert into public.applied_migrations (file_name) values ('0031_x.sql')", "post-receive", "The server did not report a deploy", "The automatic deploy does not apply seeds"]) {
+    for (const part of ["## Automatic deploys", "### One-time setup", "## Deploying by hand (the fallback)", "DEPLOY_SSH_KEY", "DEPLOY_KNOWN_HOSTS", "SUPABASE_DB_URL", "TELEGRAM_BOT_TOKEN", "deploy-gate", 'restrict,command="/home/a1mirr/bin/deploy-gate"', "dry_run", "baseline", "0024_friends.sql", "insert into public.applied_migrations (file_name) values ('0031_x.sql')", "post-receive", "The server did not report a deploy", "applies the changed seed files automatically"]) {
       expect(readme, part).toContain(part);
     }
   });
@@ -473,6 +473,25 @@ describe("spec 0026 AC-7: deploy/ssh-gate.sh", () => {
       expect(result.stdout).toBe("");
       expect(result.stderr).toMatch(/only git push and git fetch for ~\/kektura\.git/);
     });
+  });
+});
+
+describe("spec 0026: automatic seed application and cache clearing (AC-15)", () => {
+  it("AC-15: backs up user data before changed seeds, applies them after migrations and before push, and wires SEEDS_OUTCOME", () => {
+    const backup = step("Back up the user data before migrating");
+    expect(backup).toContain("steps.plan.outputs.has_seeds == 'true'");
+    const seeds = step("Apply changed seeds");
+    expect(seeds).toContain("id: seeds");
+    expect(seeds).toContain("steps.plan.outputs.has_seeds == 'true'");
+    expect(seeds).toContain("node scripts/apply-seeds.mjs");
+    expect(workflow.indexOf("- name: Apply the missing migrations")).toBeLessThan(workflow.indexOf("- name: Apply changed seeds"));
+    expect(workflow.indexOf("- name: Apply changed seeds")).toBeLessThan(workflow.indexOf("- name: Push the code to production"));
+    expect(step("Tell the developer, and say how to roll back")).toContain("SEEDS_OUTCOME: ${{ steps.seeds.outcome }}");
+  });
+
+  it("AC-15: prebuild clears .next/cache/fetch-cache", () => {
+    const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
+    expect(pkg.scripts.prebuild).toContain("scripts/clear-fetch-cache.mjs");
   });
 });
 

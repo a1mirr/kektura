@@ -68,14 +68,14 @@ test.describe("spec 0024: comparing with a friend", () => {
     const { bobPage, anaId } = await connected(browser);
     await bobPage.goto(`/en/friends/${anaId}`);
     const total = Number(psql("select round(max(km_from_start) - min(km_from_start), 1) from public.checkpoints"));
-    const neither = (Math.round((total - 4.9 - 15.7 - 8.1) * 10) / 10).toLocaleString("en-US");
+    const neither = (Math.round((total - 4.9 - 15.8 - 8.2) * 10) / 10).toLocaleString("en-US");
 
     await expect(bobPage.getByRole("region", { name: "Compare progress" })).toBeVisible();
     await expect(card(bobPage, "both")).toContainText("4.9 km");
     await expect(card(bobPage, "both")).toContainText("2 stamps");
-    await expect(card(bobPage, "me")).toContainText("15.7 km");
+    await expect(card(bobPage, "me")).toContainText("15.8 km");
     await expect(card(bobPage, "me")).toContainText("1 stamp");
-    await expect(card(bobPage, "them")).toContainText("8.1 km");
+    await expect(card(bobPage, "them")).toContainText("8.2 km");
     await expect(card(bobPage, "them")).toContainText("1 stamp");
     await expect(card(bobPage, "neither")).toContainText(`${neither} km`);
     await expect(card(bobPage, "neither")).toContainText("157 stamps");

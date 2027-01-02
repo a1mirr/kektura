@@ -84,9 +84,10 @@ Notes; photo uploads; offline stamping and a queue of pending stamps; optimistic
 - **`refresh()`, not `revalidatePath`, in the actions.** `unstable_cache` entries also carry the rendering page's
   implicit path tag, so `revalidatePath("/[locale]/dashboard")` expired the reference data on every stamp.
   `refresh()` from `next/cache` re-renders the page in the action's response without expiring any cache.
-- **Expiring the cache by hand.** The cache is also kept on disk (`.next/cache/fetch-cache`) and survives restarts
-  and rebuilds. After changing seeds in production, either wait at most a day or delete that folder and restart
-  the app (`deploy/README.md`, "After the seeds change"); nothing calls `revalidateTag(REFERENCE_DATA_TAG, "max")`.
+- **Expiring the cache.** The cache is also kept on disk (`.next/cache/fetch-cache`) and survives restarts,
+  while `prebuild` (`scripts/clear-fetch-cache.mjs`) removes it on every `npm run build` so deploys with updated
+  seeds serve fresh reference data immediately (`deploy/README.md`, "After the seeds change"); nothing calls
+  `revalidateTag(REFERENCE_DATA_TAG, "max")`.
 - **Optimistic button.** `ActionButton` keeps `useOptimistic(done)` and flips it inside the transition that runs
   the action; React reverts it when the transition ends, so a failure needs no extra code and a success shows the
   server's answer. It takes `doneLabel`/`todoLabel` instead of children so it can show either one.

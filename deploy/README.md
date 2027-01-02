@@ -129,12 +129,9 @@ If the hook changed, copy the new `deploy/post-receive` to `~/kektura.git/hooks/
 
 ## After the seeds change
 
-The automatic deploy does not apply seeds: regenerated trail data (spec 0004) goes to production by hand, around
-the merge that ships the code that needs it.
+When `supabase/seed.sql` or `supabase/seed_extra.sql` changes on `main`, `.github/workflows/deploy.yml` (spec 0026 AC-15) backs up the user data, applies the changed seed files automatically after migrations, and `prebuild` (`scripts/clear-fetch-cache.mjs`) removes `.next/cache/fetch-cache` during the server build so the reloaded app serves the updated reference data immediately.
 
-The dashboard caches the checkpoints and extra stamps on the server for up to 24 hours (spec 0002 AC-15), on
-disk as well as in memory, so the cache survives deploys and restarts. After applying changed seeds to
-production (spec 0004), delete the cache folder and restart, otherwise old places are served for up to a day:
+If you ever apply seeds by hand (fallback), delete the cache folder and restart afterwards, otherwise old places are served for up to a day:
 
 ```
 rm -rf ~/kektura_app/.next/cache/fetch-cache
@@ -145,11 +142,7 @@ A seed that adds a **retired stamp** (`scripts/data/okt-retired-stamps.json`, sp
 code that reads it is live: migration 0076 adds the columns but not the row, because the code running while a deploy is
 applied would show it as a place. Apply the seed's `-- Retired stamps` block (it is idempotent), then clear the cache as above.
 
-A seed that **moves a stamp** (`moves` of `scripts/data/okt-stamp-dates.json`, spec 0004 AC-16) is applied after the merge that carries it has
-deployed: the seed writes `checkpoints.moved_on`, a column that migration 0077 adds, so a seed applied before the migration is in production fails
-(`column "moved_on" does not exist`). The whole routine, from the MTSZ's file to a read-only check that production serves the new coordinates, is the recipe
-"A stamp that moved" in the Notes of spec 0004; its last two steps are this section: apply the seed, clear the cache as above, then read
-(nothing is changed by it):
+A seed that **moves a stamp** (`moves` of `scripts/data/okt-stamp-dates.json`, spec 0004 AC-16) is applied automatically by `deploy.yml` after migrations (including migration 0077) and clears the cache during the server build. The whole routine, from the MTSZ's file to a read-only check that production serves the new coordinates, is the recipe "A stamp that moved" in the Notes of spec 0004; after the deploy finishes, verify with a read-only query:
 
 ```sql
 select code, lat, lng, moved_on from public.checkpoints where code = 'OKTPH_...';

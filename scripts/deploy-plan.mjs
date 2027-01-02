@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
-import { planDeploy } from "./lib/deploy.mjs";
+import { planDeploy, seedFiles } from "./lib/deploy.mjs";
 
 export class Problem extends Error {}
 
@@ -44,12 +44,16 @@ function main() {
   const { changed, targetIsBehind, comparable } = inspect(production, target);
   // A commit production runs that this history doesn't know (an emergency rollback) can't be compared: deploy.
   const plan = comparable ? planDeploy({ production, target, changed, targetIsBehind }) : { deploy: true, reason: "production runs a commit that is not in this history (a rollback?), so nothing can be compared" };
+  const seeds = plan.deploy && comparable ? seedFiles(changed) : [];
   const lines = [
     `Production runs ${production ? production.slice(0, 7) : "nothing yet"}; the target is ${target.slice(0, 7)}.`,
     `${plan.deploy ? "Deploy" : "Skip"}: ${plan.reason}.`,
+    ...(seeds.length ? [`Changed seeds to apply: ${seeds.join(", ")}.`] : []),
   ];
   for (const line of lines) console.log(line);
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `deploy=${plan.deploy}\n`);
+  if (process.env.GITHUB_OUTPUT) {
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `deploy=${plan.deploy}\nhas_seeds=${seeds.length > 0}\nseeds=${seeds.join(",")}\n`);
+  }
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Plan\n${lines.map((line) => `- ${line}`).join("\n")}\n`);
 }
 

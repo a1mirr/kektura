@@ -1,7 +1,7 @@
 # 0026: Automatic migrations and deploy after a merge
 
 Status: Done
-Owner code: `.github/workflows/deploy.yml`, `scripts/migrate-production.mjs`, `scripts/smoke-test.mjs`,
+Owner code: `.github/workflows/deploy.yml`, `scripts/migrate-production.mjs`, `scripts/apply-seeds.mjs`, `scripts/clear-fetch-cache.mjs`, `scripts/smoke-test.mjs`,
 `scripts/notify-telegram.mjs`, `scripts/deploy-plan.mjs`, `scripts/lib/deploy.mjs`, `deploy/ssh-gate.sh`, `deploy/README.md`
 
 ## Goal
@@ -39,10 +39,10 @@ spec, then the code):
 Also on 2026-10-03: the owner gave the author a standing permission to merge the author's own pull requests once CI
 is green and the fresh review is done (`CLAUDE.md`, spec 0021 AC-6). With no approval gate, such a merge is a deploy.
 
-The backup before a migration (AC-14) stores the dump as a workflow
+The backup before a migration or changed seed (AC-14, AC-15) stores the dump as a workflow
 artifact, encrypted to the owner's public certificate (spec 0012 AC-6: a public repository's artifacts are open to everyone); it dumps only the six
 user-data tables, because the schema and the reference data come back from git (migrations and seeds); and it is taken
-only when a migration is missing, so a deploy that changes no schema is as fast as before. Restore: spec 0012, Notes.
+only when a migration is missing or a seed file changed, so a code-only deploy is as fast as before. Restore: spec 0012, Notes.
 
 Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `BACKUP_PUBLIC_KEY` are also used by `backup.yml`): `DEPLOY_SSH_KEY` (private key), `DEPLOY_KNOWN_HOSTS`
 (the server's host key line, from `ssh-keyscan`), `SUPABASE_DB_URL` (exists), `BACKUP_PUBLIC_KEY` (the certificate the backup is encrypted to, spec 0012 AC-6),
@@ -94,15 +94,15 @@ Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `B
   say), which a local test database does not reveal: write a migration that converts user data so that it cannot fail
   on a value.
 
-- **AC-14**: Before the first missing migration is applied, the deploy dumps the user data with the action of spec
+- **AC-14**: Before the first missing migration or changed seed file (AC-15) is applied, the deploy dumps the user data with the action of spec
   0012 AC-5 (the same six tables, the same check) and stores the dump as the workflow artifact `pre-migration-<sha7>`
   (the deployed commit) for 30 days. Whether a migration is missing is decided by the migration script's own dry run
-  (`--dry-run`, which writes `missing=true|false` to the step's output), so one place knows. A deploy with no missing
-  migration takes no dump; a dry run of the deploy says that a dump would be taken and takes none. A dump that fails
-  or does not pass its check fails its step, so the deploy stops before any migration runs, and the failure is
+  (`--dry-run`, which writes `missing=true|false` to the step's output), and whether a seed changed is decided by `scripts/deploy-plan.mjs` (`has_seeds=true|false`). A deploy with no missing
+  migration and no changed seed takes no dump; a dry run of the deploy says that a dump would be taken and takes none. A dump that fails
+  or does not pass its check fails its step, so the deploy stops before any migration or seed runs, and the failure is
   reported like any failed step (AC-9). The dump is encrypted to the certificate in the repository secret `BACKUP_PUBLIC_KEY`
-  (spec 0012 AC-6); without it the backup step fails, so a deploy that has a migration to apply stops before applying it,
-  while a deploy without a migration needs no certificate and the secret is not among the ones whose absence skips the run.
+  (spec 0012 AC-6); without it the backup step fails, so a deploy that has a migration or seed to apply stops before applying it,
+  while a code-only deploy needs no certificate and the secret is not among the ones whose absence skips the run.
 
 ### The code
 
@@ -140,14 +140,14 @@ Secrets (repository secrets, used by `deploy.yml` only; `SUPABASE_DB_URL` and `B
 - **AC-11**: The manual procedure stays documented in `deploy/README.md` as the fallback, and `CLAUDE.md` is
   updated: a merge deploys, so "never push to `production` unless asked" becomes "the workflow deploys; a
   manual push is only for a rollback or when the workflow is broken".
+- **AC-15**: When `supabase/seed.sql` or `supabase/seed_extra.sql` changed between production's commit and the target commit, `scripts/deploy-plan.mjs` lists the changed seed files (`has_seeds=true`, `seeds=…`), the deploy backs up the user data first (AC-14), and applies the changed seed files in order (`seed.sql`, then `seed_extra.sql`) after migrations (`scripts/apply-seeds.mjs`, respecting `--dry-run`, redacting secrets and dropping `DETAIL:` on error). During `npm run build` on the server, `prebuild` (`scripts/clear-fetch-cache.mjs`) removes `.next/cache/fetch-cache` so the reloaded app serves the updated reference data immediately.
 
 ## Out of scope
 
 A staging environment; preview deployments of pull requests; blue-green or zero-downtime deploys (spec 0020
 leaves that to be tried on the server first); automatic rollback of a deployed build or a migration; running
 the Supabase advisors (they exist only in the Supabase MCP, so they stay a manual look after a schema change);
-turning feature flags on (a flag is a database row, switched in the Supabase dashboard or in a migration, spec 0035 AC-10); applying regenerated trail
-seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual (`deploy/README.md`).
+turning feature flags on (a flag is a database row, switched in the Supabase dashboard or in a migration, spec 0035 AC-10).
 
 ## Notes
 
@@ -191,7 +191,7 @@ seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual
 | AC | Test |
 | --- | --- |
 | AC-1, AC-2, AC-3, AC-10 | `tests/ci-workflow.test.ts` (the end-to-end job runs for every push), `tests/deploy-workflow.test.ts` (the trigger and its conditions, the commit picked (the newest whose CI passed), a run started from the Actions tab only from `main` and only for a commit CI passed, the concurrency group on the job and a separate one for dry runs, a timeout on the push step, the `dry_run` input, read-only permissions, secrets only in `env`, none echoed) |
-| AC-14 | `tests/deploy-workflow.test.ts` (the dry-run step after the plan and before the dump and the migrations, the dump step after the plan and before the migration step, only when a migration is missing and never in a dry run, the artifact name and retention, the connection string through `env`, no `continue-on-error` and no status function on the migration step, the failure message names the step), `tests/migrate-production.test.ts` (the dry run writes `missing=true\|false`, also with a baseline), `tests/notify-telegram.test.ts` (the message names the backup), `tests/backup-workflow.test.ts` (the shared action, spec 0012 AC-5) |
+| AC-14 | `tests/deploy-workflow.test.ts` (the dry-run step after the plan and before the dump and the migrations, the dump step after the plan and before the migration step, only when a migration is missing or seeds changed and never in a dry run, the artifact name and retention, the connection string through `env`, no `continue-on-error` and no status function on the migration step, the failure message names the step), `tests/migrate-production.test.ts` (the dry run writes `missing=true\|false`, also with a baseline), `tests/notify-telegram.test.ts` (the message names the backup), `tests/backup-workflow.test.ts` (the shared action, spec 0012 AC-5) |
 | AC-14 (on GitHub) | manual (it needs a real run with a missing migration): the first deploy that applies a migration stores `pre-migration-<sha7>` before the migration step runs and the artifact holds one `.sql.cms` file that the owner's private key decrypts (spec 0012 AC-6) to a dump; a manual dry run says that a dump would be taken and stores none. Last checked: never recorded. |
 | AC-4, AC-6, AC-13 | `tests/migrate-production.test.ts` (order, recorded in the same transaction, skipped when recorded, a file that sorts before the latest applied one, stop at the first failure, the baseline rules, the password redacted, the `DETAIL:` lines dropped) |
 | AC-4, AC-13 (against a real database) | manual (it runs the script against a database through `docker exec psql`): the real `migrate()` against the local test database: refused without a baseline, a baseline recorded without running its files, a failing file rolled back with nothing recorded and the later file not tried, the record table with row level security and no grants for the API roles, a second run applying nothing, a baseline on a table with records refused. Repeat after any change to the SQL in `scripts/migrate-production.mjs`. Last checked: 2026-10-03. |
@@ -202,3 +202,4 @@ seeds (spec 0004) and clearing the dashboard cache afterwards, which stay manual
 | AC-9 | `tests/deploy-workflow.test.ts` (failure notification step, job summary), `tests/notify-telegram.test.ts` (the message, no token in the output, against a fake API); manual (it needs a real failing run): break a step on purpose once on a throwaway commit and see the Telegram message. Last checked: never recorded. |
 | AC-11 | `tests/deploy-workflow.test.ts` (`CLAUDE.md` and `deploy/README.md` describe the workflow and the fallback) |
 | AC-12 | `tests/deploy-plan.test.ts` (which paths deploy, older and already deployed commits) |
+| AC-15 | `tests/apply-seeds.test.ts` (seed selection, order, dry-run, CLI comma-separated args and summary, redaction, `DETAIL:` stripping, unknown file refusal, `clear-fetch-cache.mjs` execution), `tests/deploy-plan.test.ts` (`has_seeds`/`seeds` output to `GITHUB_OUTPUT`), `tests/deploy-workflow.test.ts` (backup includes changed seeds, `Apply changed seeds` step runs after migrations and before push, failure step includes `SEEDS_OUTCOME`, `prebuild` clears `fetch-cache`) |

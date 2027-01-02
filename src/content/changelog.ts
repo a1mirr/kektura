@@ -7,6 +7,26 @@ export type ChangelogEntry = { date: string; title: Localized; changes: Change[]
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    date: "2027-01-02",
+    title: {
+      en: "Trail distances now match the official MTSZ booklet",
+      ru: "Дистанции маршрута теперь совпадают с официальной книжкой MTSZ",
+      hu: "A távok mostantól pontosan megegyeznek a hivatalos MTSZ-füzettel",
+      de: "Streckendistanzen entsprechen jetzt dem offiziellen MTSZ-Heft",
+    },
+    changes: [
+      {
+        kind: "improved",
+        text: {
+          en: "Every stage and walking stretch on the dashboard now matches the official MTSZ booklet table instead of drifting with GPX track simplification, and the Virágos-nyereg stamp uses MTSZ's updated coordinates.",
+          ru: "Длина каждого этапа и пешего перегона на дашборде теперь совпадает с официальной таблицей MTSZ и не зависит от упрощения GPX-трека, а для печати Virágos-nyereg обновлены координаты MTSZ.",
+          hu: "A vezérlőpulton minden szakasz és gyalogos távrész mostantól pontosan megegyezik a hivatalos MTSZ-táblázattal a GPX-egyszerűsítés miatti eltérés helyett, a Virágos-nyereg bélyegző pedig megkapta az MTSZ frissített koordinátáit.",
+          de: "Jede Etappe und jeder Wanderabschnitt auf dem Dashboard entspricht jetzt der offiziellen MTSZ-Tabelle statt durch GPX-Vereinfachung abzuweichen, und der Stempel Virágos-nyereg nutzt die aktualisierten MTSZ-Koordinaten.",
+        },
+      },
+    ],
+  },
+  {
     date: "2027-01-01",
     title: {
       en: "Open any stamp in Google Maps",

@@ -3,7 +3,7 @@ import type { MapLibre } from "./types";
 
 export const TRAIL_BOUNDS: LngLatBoundsLike = [
   [16.43375, 46.75996],
-  [21.62468, 48.57967],
+  [21.62471, 48.57967],
 ];
 
 export function createTrailMap(maplibregl: MapLibre, element: HTMLElement, attribution: string): MapLibreMap {
