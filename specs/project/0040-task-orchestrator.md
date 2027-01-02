@@ -134,8 +134,7 @@ no work and repeats no step, and where it cannot go on by the rules it stops and
 - **AC-9**: The `merge` step merges only an open pull request whose head is the local head, whose required checks all passed,
   whose branch is not behind `origin/main` and whose description's reviewed commit covers the head; otherwise it goes back to
   the step that is missing (`ci`, `update`, `publish`). Two kinds of change are held before the merge until `resume <N>`
-  approves that head: a change to `supabase/seed*.sql`, since a deploy does not apply seeds and the owner does by hand
-  (`deploy/README.md`, "After the seeds change"); and a change under `supabase/migrations/` without `ORCH-MIGRATIONS:
+  approves that head: a change to `supabase/seed*.sql` (so the owner can review seed cleanup before `deploy.yml` applies it automatically, spec 0026 AC-15); and a change under `supabase/migrations/` without `ORCH-MIGRATIONS:
   compatible` from the last review (a merge deploys, spec 0026). A draft is marked ready (`gh pr ready`), then
   `gh pr merge <n> --merge --match-head-commit <full sha of the head>`; never `--admin`, never a push to `main`.
 - **AC-10**: The `cleanup` step, once GitHub says the pull request is merged: `git fetch origin`; the remote and the local
@@ -231,7 +230,7 @@ no work and repeats no step, and where it cannot go on by the rules it stops and
 Choosing which issues are `auto` (the owner labels them); answering a session's question or a hold (the owner does, then
 `resume`); fixing a red CI by itself (it re-runs and then stops); several tasks at once; a sandbox for the sessions (AC-4 says
 why the input is the boundary instead); machines other than Windows for the scheduler (the ticks themselves are plain Node
-and git); the Supabase advisors and applying seeds, which stay manual (`CLAUDE.md` step 7).
+and git); the Supabase advisors, which stay manual (`CLAUDE.md` step 7).
 
 ## Notes
 
